@@ -1,7 +1,6 @@
 from Drone import Drone
 from Task import *
 from TaskManager import TaskManager
-# from DroneController import DroneController
 """
 Velocity in units of ft/s
 Acceleration in units of ft/s^2

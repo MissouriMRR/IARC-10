@@ -33,9 +33,8 @@ STALL_EPSILON_M: float = 0.05
 # a slow drift around it; waiting for it to converge further never terminates.
 STALL_TIMEOUT_S: float = 5.0
 
-# Absolute ceiling on one leg, regardless of what the distance is doing. A leg
-# of the POIF circle is ~1.3 m at 2 m/s; anything past this is not a leg that is
-# going to finish.
+# Absolute ceiling on one leg, regardless of what the distance is doing; anything
+# past this is not a leg that is going to finish.
 LEG_TIMEOUT_S: float = 60.0
 
 
@@ -88,8 +87,7 @@ async def move_to(
     `max_tolerance` exists: ArduCopter settles at a steady-state offset from the
     commanded point and then station-keeps around it with a slow drift, so
     "distance < tolerance" may simply never become true. Waiting on it forever
-    hangs the leg — and in a lockstep formation, one hung drone parks the whole
-    swarm at the barrier. Once the drone demonstrably stops closing in, being
+    hangs the leg, and the mission with it. Once the drone demonstrably stops closing in, being
     inside `max_tolerance` counts as arrived.
 
     Parameters

@@ -383,10 +383,8 @@ EXPECTED_SCHEMA: Final[dict[MessageType, dict[str, Any]]] = {
         "sender_id": int,
     },
     # Where the sender actually is, as opposed to where its waypoint list implies
-    # it should be. Broadcast continuously during the POIF demo so every drone can
-    # check the formation against a measurement rather than against its own plan,
-    # and land the swarm if two airframes really do get close. Deliberately
-    # unacknowledged: it is a stream, and the next one is along shortly.
+    # it should be. Streamed during a mission (Interdrone.stream_positions).
+    # Deliberately unacknowledged: it is a stream, and the next one is along shortly.
     MessageType.POSITION_REPORT: {
         "id": MessageType.POSITION_REPORT,
         "drones_to_send_data": tuple[int, ...],
@@ -568,7 +566,7 @@ EXPECTED_SCHEMA: Final[dict[MessageType, dict[str, Any]]] = {
         "id": MessageType.SIDE_JOB,
         "drones_to_send_data": tuple[int, ...],
         "sender_id": int,
-        # (group, key, (x, y)) in local feet, or None (see claims.py / side_agent.py).
+        # (group, key, (x, y)) in local feet, or None (planner-defined; the planner is being rebuilt).
         "job": Any,
     },
 }

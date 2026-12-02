@@ -5,6 +5,7 @@ import logging
 
 import dronekit
 
+import flight.flight_log as flight_log
 from state_machine.drone import Drone
 from state_machine.drone_state import DroneState
 from state_machine.state_machine import StateMachine
@@ -63,6 +64,10 @@ class FlightManager:
         logging.info("Initializing drone connection")
         await self.drone.connect_drone()
 
+        # 5 Hz own-position samples into this drone's JSONL for the whole run.
+        position_logger = flight_log.PositionLogger(self.drone)
+        position_logger.start()
+
         if flight_settings.sim_mode is SimMode.AIRSIM:
             self.drone.remove_arming_check()
 
@@ -107,6 +112,8 @@ class FlightManager:
             if state_machine.run_task is not None:
                 state_machine.run_task.cancel()
             await self._graceful_exit()
+        finally:
+            position_logger.stop()
 
     async def kill_switch(self, state_machine_process: asyncio.Task[None]) -> None:
         """

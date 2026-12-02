@@ -197,9 +197,6 @@ class FlightSettings:
             Whether the drone is real, running in the ardupilot sim, or running in airsim.
         mission_data_path : str, default "flight/data/golf_data.json"
             The path to the JSON file containing the boundary data.
-        carrot_arc_m : float | None, default None
-            How far ahead of itself a drone aims while flying the POIF circles,
-            in metres of arc, or None to use that state's built-in default.
         """
         self.__simple_takeoff: bool = simple_takeoff
         self.__run_title: str = title

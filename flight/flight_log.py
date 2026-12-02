@@ -1,4 +1,4 @@
-"""Structured flight logging for collision-avoidance diagnosis.
+"""Structured flight logging.
 
 Each drone runs in its own process, so each writes its own pair of files into a
 shared run directory:
@@ -6,14 +6,13 @@ shared run directory:
     Logs/<run_id>/drone_<id>.jsonl   machine-readable event stream
     Logs/<run_id>/drone_<id>.log     human-readable text log
 
-`tools/analyze_flight.py` merges the JSONL streams from every drone in a run and
-produces the plots and the analysis report. Everything is timestamped with
-`time.time()` (unix epoch) rather than a monotonic clock so events from separate
-processes can be placed on one timeline.
+Everything is timestamped with `time.time()` (unix epoch) rather than a
+monotonic clock so events from separate processes can be placed on one
+timeline. PositionLogger adds a `pos` event at POSITION_SAMPLE_HZ for the whole
+run, so a flight's track can be reconstructed from the JSONL alone.
 
 Set FLIGHT_LOG_RUN to the same value in every drone's environment so they land
-in one directory. Without it each process invents its own run id and the
-analyzer has to be pointed at the files by hand.
+in one directory. Without it each process invents its own run id.
 """
 
 from __future__ import annotations
@@ -152,8 +151,6 @@ def waypoint_brief(waypoint: Any) -> dict[str, Any] | None:
         "id": waypoint.waypoint_id,
         "lat": waypoint.lat,
         "lon": waypoint.long,
-        "lap": getattr(waypoint, "lap", None),
-        "idx": getattr(waypoint, "index", None),
     }
 
 
@@ -162,18 +159,14 @@ def waypoints_brief(waypoints: Iterable[Any]) -> list[dict[str, Any] | None]:
 
 
 class PositionLogger:
-    """Background task sampling live vehicle state at `POSITION_SAMPLE_HZ`.
+    """Background task logging this drone's own vehicle state at `POSITION_SAMPLE_HZ`.
 
-    The sample also captures what this drone currently *believes* about every
-    peer, so the analyzer can compare the avoidance logic's view of the world
-    against where the peers actually were. A stale or wrong belief looks
-    identical to a correct one from inside the algorithm, and telling those
-    apart is the whole point of collecting this.
+    Each sample is one `pos` event: position, groundspeed, heading, flight mode
+    and armed state.
     """
 
-    def __init__(self, drone: Any, peer_states: Iterable[Any] = ()) -> None:
+    def __init__(self, drone: Any) -> None:
         self.drone = drone
-        self.peer_states = list(peer_states)
         self._task: asyncio.Task[None] | None = None
 
     def start(self) -> None:
@@ -195,35 +188,9 @@ class PositionLogger:
             await asyncio.sleep(interval)
 
     def sample(self, **extra: Any) -> None:
-        """Emit one `pos` event. Also called directly at moments of interest."""
+        """Emit one `pos` event. Also callable directly at moments of interest."""
         vehicle = self.drone.vehicle
         position = vehicle.location.global_relative_frame
-
-        beliefs = []
-        for state in self.peer_states:
-            occupied = state.occupied_segment()
-            beliefs.append(
-                {
-                    "peer": state.drone_id,
-                    "queued": len(state.list_of_waypoints),
-                    "last_reached": waypoint_brief(state.last_reached_waypoint),
-                    "target": waypoint_brief(
-                        state.list_of_waypoints[0] if state.list_of_waypoints else None
-                    ),
-                    "occupied": occupied,
-                    # What the peer says it measured, next to what its waypoints
-                    # imply. The gap between these two is the whole question:
-                    # avoidance is only as good as the belief it acts on, and a
-                    # wrong belief is indistinguishable from a right one from
-                    # inside the algorithm.
-                    "reported": getattr(state, "live_position", None),
-                    "reported_alt": getattr(state, "live_altitude", None),
-                    "drift": (
-                        state.formation_drift() if hasattr(state, "formation_drift") else None
-                    ),
-                }
-            )
-
         event(
             "pos",
             lat=position.lat,
@@ -233,6 +200,5 @@ class PositionLogger:
             heading=getattr(vehicle, "heading", None),
             mode=getattr(getattr(vehicle, "mode", None), "name", None),
             armed=getattr(vehicle, "armed", None),
-            beliefs=beliefs,
             **extra,
         )

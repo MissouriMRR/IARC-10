@@ -128,7 +128,7 @@ async def run(self: Takeoff) -> State:
                     await self.interdrone.send_start_mission(tuple([1]))
                 await self.drone.takeoff(MISSION_ALTITUDE_M)
                 self.drone.startTime = monotonic()
-                # Peers avoid us, and our side-mate claims work, from where we actually are.
+                # Stream our measured position to peers (POSITION_REPORT) until Land.
                 peers = tuple(self.flight_settings.other_drones_in_mission)
                 if peers and self.drone.position_stream is None:
                     self.drone.position_stream = asyncio.create_task(

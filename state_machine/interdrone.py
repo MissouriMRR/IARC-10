@@ -560,11 +560,9 @@ class Interdrone:
         Broadcast where this drone actually is to every other drone.
 
         Every other position the swarm holds about a peer is inferred from that
-        peer's waypoint messages, which means avoidance can only ever confirm the
-        plan it already believes. This is the one input that can contradict it —
-        the drone that has drifted off its circle or been taken over by a
-        failsafe is precisely the drone whose waypoint list has stopped
-        describing reality.
+        peer's waypoint messages; this is the one measured position. Receivers
+        store it on DroneState (set_live_position). Nothing reads it yet -- it is
+        kept for the pathfinding rebuild (see TECHNICAL_DEBT.md).
 
         Not acked, and not resent on failure: it is a continuous stream, a
         dropped report is superseded within a few hundred milliseconds, and
@@ -845,8 +843,8 @@ class Interdrone:
         )
 
     async def stream_positions(self, peers: tuple[int, ...], hz: float = 5.0) -> None:
-        """Send POSITION_REPORT to peers every 1/hz s until cancelled (the mapping mission's
-        stream; POIF runs its own). A failed report is logged and the stream goes on."""
+        """Send POSITION_REPORT to peers every 1/hz s until cancelled (started by Takeoff's
+        mission branch, cancelled by Land). A failed report is logged and the stream goes on."""
         while True:
             try:
                 position = self.drone.vehicle.location.global_relative_frame
@@ -1423,7 +1421,7 @@ class Interdrone:
                 # Handling only one per iteration caps throughput at ~10 msg/sec (one per
                 # sleep below), which lets bursts of traffic build a backlog. Draining
                 # without a cap is the opposite failure: under a sustained stream -- three
-                # peers broadcasting POSITION_REPORT during POIF is enough -- this loop
+                # peers broadcasting POSITION_REPORT is enough -- this loop
                 # never reaches the sleep, and most cases below contain no await at all, so
                 # nothing else on the event loop gets to run. That includes the background
                 # tasks started from inside this very loop, so a REQUEST_SWARM_STATUS could
@@ -1667,13 +1665,11 @@ class Interdrone:
                                 if reached_waypoint is not None:
                                     state.list_of_waypoints.remove(reached_waypoint)
                                     reached_waypoint.has_visited = True
-                                    # This is the freshest position fix we have for
-                                    # that drone; collision avoidance holds on it.
+                                    # The freshest waypoint-level fix we have for that drone.
                                     state.last_reached_waypoint = reached_waypoint
 
                                 # A report for a waypoint we were never told about
-                                # leaves last_reached_waypoint stale, so avoidance
-                                # keeps reasoning about where that drone used to be.
+                                # leaves last_reached_waypoint stale.
                                 flight_log.event(
                                     "reached_recv",
                                     peer=message.sender_id,
@@ -1695,8 +1691,7 @@ class Interdrone:
                                 self.send(reached_waypoint_ack_message)
                             # PLACEHOLDER -- not implemented yet: this only
                             # updates the SENDER's bookkeeping (state.
-                            # list_of_waypoints/last_reached_waypoint, used
-                            # for collision avoidance) -- it doesn't yet
+                            # list_of_waypoints/last_reached_waypoint) -- it doesn't yet
                             # trigger anything on THIS drone's own flight
                             # logic in response.
                         case MessageType.POSITION_REPORT:

@@ -94,8 +94,6 @@ class Waypoint:
         long: float,
         waypoint_id: int = -1,
         name: str = "",
-        lap: int | None = None,
-        index: int | None = None,
     ):
 
         self.drone_id: int = drone_id
@@ -106,20 +104,14 @@ class Waypoint:
         else:
             self.waypoint_id = self.drone_id * 100000000 + random.randint(0, 999999)
 
-        # Which lap of the circle this point belongs to and its position within that lap.
-        self.lap: int | None = lap
-        self.index: int | None = index
-
         self.name = name  # Optional name for the waypoint, can be used for easier identification
 
         self.has_visited = False
-        self.has_to_wait = False
-        self.waypoints_to_reach: list[Waypoint] = []
 
     def __str__(self) -> str:
         return (
             f"Waypoint(id={self.waypoint_id}, drone_id={self.drone_id}, lat={self.lat},"
-            f" long={self.long}, lap={self.lap}, index={self.index}, name='{self.name}')"
+            f" long={self.long}, name='{self.name}')"
         )
 
     def _get_drone_id(self) -> int:
@@ -137,12 +129,6 @@ class Waypoint:
     def _get_has_visited(self) -> bool:
         return self.has_visited
 
-    def _get_has_to_wait(self) -> bool:
-        return self.has_to_wait
-
-    def _get_waypoints_to_reach(self) -> list[Waypoint]:
-        return self.waypoints_to_reach
-
     def _set_latitude(self, new_lat: float):
         self.lat = new_lat
 
@@ -152,12 +138,6 @@ class Waypoint:
     def _set_has_visited(self, new_has_visited: bool):
         self.has_visited = new_has_visited
 
-    def _set_has_to_wait(self, new_has_to_wait: bool):
-        self.has_to_wait = new_has_to_wait
-
-    def _add_waypoints_to_reach(self, new_waypoint: Waypoint):
-        self.waypoints_to_reach.append(new_waypoint)
-
     def to_dict(self) -> dict[str, Any]:
         return {
             "waypoint_id": self.waypoint_id,
@@ -165,8 +145,6 @@ class Waypoint:
             "lat": self.lat,
             "long": self.long,
             "name": self.name,
-            "lap": self.lap,
-            "index": self.index,
         }
 
     def __repr__(self):
@@ -180,19 +158,7 @@ class Waypoint:
             long=d["long"],
             waypoint_id=d["waypoint_id"],
             name=d.get("name", ""),
-            lap=d.get("lap"),
-            index=d.get("index"),
         )
-
-    def check_wait(self) -> None:
-        needs_to_wait: bool = False
-
-        for waypoint in self.waypoints_to_reach:
-            if not waypoint._get_has_visited():
-                needs_to_wait = True
-                break
-
-        self._set_has_to_wait(needs_to_wait)
 
     @staticmethod
     def getChecksum(waypoints: list[Waypoint]) -> int:

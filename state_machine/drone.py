@@ -36,7 +36,7 @@ WAIT_FOR_USER_INPUT: bool = os.environ.get("WAIT_FOR_USER_INPUT", "0") not in (
 # stale, so it must match the altitude actually commanded.
 MISSION_ALTITUDE_M: float = 2.0
 
-# Also bounds how far drones drift apart between lockstep checks.
+# Groundspeed for every waypoint leg (gotoWaypoint, recall, return_to_launch).
 LEG_GROUNDSPEED_M_S: float = 2.0
 
 # The vehicle flies to LEG_TOLERANCE_M whenever it can

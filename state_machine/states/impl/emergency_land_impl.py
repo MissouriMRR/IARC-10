@@ -42,13 +42,12 @@ async def run(self: EmergencyLand) -> None:
 
     Notes
     -----
-    Descending in place is deliberate. The drones fly the demo on hover points a
-    fixed distance apart, so coming straight down keeps that separation, while
-    anything that routes them through shared airspace would need the collision
-    avoidance that dies with the state this one replaced.
+    Descending in place is deliberate: there is no collision avoidance, so
+    anything that routes drones through shared airspace on the way down is a
+    risk, while coming straight down keeps whatever separation they had.
 
-    This state takes no `atomic` lock. Every other state uses one to avoid being
-    cancelled mid-manoeuvre; this state is the manoeuvre that must not be
+    This state takes no `atomic` lock (State.atomic lets a state defer being
+    cancelled mid-manoeuvre); this state is the manoeuvre that must not be
     deferred, and nothing should be waiting to interrupt it.
     """
     update_state("EmergencyLand")
