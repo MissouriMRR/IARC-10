@@ -4,7 +4,6 @@ import asyncio
 import logging
 
 import flight.flight_log as flight_log
-from flight.extract_gps import extract_gps
 from state_machine.state_tracker import (
     update_state,
     update_drone,
@@ -12,7 +11,6 @@ from state_machine.state_tracker import (
 )
 from state_machine.states.state import State
 from state_machine.states.app_share import AppShare
-from state_machine.states.scan import Scan
 from state_machine.states.recall import Recall
 
 

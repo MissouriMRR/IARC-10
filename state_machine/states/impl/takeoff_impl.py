@@ -4,7 +4,6 @@ import asyncio
 import json
 import logging
 
-from flight.extract_gps import extract_gps
 from state_machine.state_tracker import (
     update_drone,
     update_flight_settings,
