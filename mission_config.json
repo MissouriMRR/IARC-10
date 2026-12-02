@@ -11,7 +11,7 @@
     "mission_data_path": "flight/data/golf_data.json"
   },
   "simple_takeoff": false,
-  "app_opperable": false,
+  "app_opperable": true,
   "self_id": 1,
   "drones_in_mission": [1],
   "drone_info": [
@@ -40,6 +40,12 @@
   },
   "max_flight_height": 10,
   "mission_type": "Automatic",
-  "flight_directive": "RealTimeGen",
-  "flight_path": ""
+  "flight_directive": "Pathed",
+  "flight_path": {
+    "1": [
+      { "lat": 34.62505, "lon": -86.80905 },
+      { "lat": 34.6249, "lon": -86.8089 },
+      { "lat": 34.62475, "lon": -86.80905 }
+    ]
+  }
 }

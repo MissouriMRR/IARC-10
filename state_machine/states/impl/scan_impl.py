@@ -5,6 +5,7 @@ import logging
 import math
 
 import flight.flight_log as flight_log
+from state_machine.flight_settings import FlightDirective
 from flight.utils.goto import move_to
 from state_machine.drone import (
     LEG_GROUNDSPEED_M_S,
@@ -17,7 +18,6 @@ from state_machine.state_tracker import (
     update_state,
 )
 from state_machine.states.calc_scan_path import CalcScanPath
-from state_machine.states.gen_predef_path import GenPreDefPath
 from state_machine.states.drone_share import DroneShare
 from state_machine.states.end_run import EndRun
 from state_machine.states.scan import Scan
@@ -84,6 +84,15 @@ async def _capture_and_mark_seen(self: Scan, planner, waypoint) -> None:
             return
         self.drone.last_captured_image = image
 
+        # Pathed has no planner to mark coverage on: one photo, no climb.
+        if self.flight_settings.flight_directive is FlightDirective.PATHED:
+            flight_log.event(
+                "photo_captured",
+                waypoint=flight_log.waypoint_brief(waypoint),
+                size=image.image.size,
+            )
+            return
+
         location = vehicle.location.global_relative_frame
         attitude = vehicle.attitude
         altitude_agl_m = self.drone.rangefinder_altitude_agl_m
@@ -96,7 +105,7 @@ async def _capture_and_mark_seen(self: Scan, planner, waypoint) -> None:
             )
             altitude_agl_m = MISSION_ALTITUDE_M
 
-        if (self.flight_settings.flight_directive == "RealTimeGen"):
+        if self.flight_settings.flight_directive is FlightDirective.REAL_TIME_GEN:
             drone_pose = DronePose(
                 lat=location.lat,
                 lon=location.lon,
@@ -232,7 +241,13 @@ async def run(self: Scan) -> State:
             flight_log.event("scan_time_exceeded")
             return EndRun(self.drone, self.flight_settings, self.interdrone)
 
-        if self.drone.replan_needed is not None or not self.drone.waypoints:
+        pathed = self.flight_settings.flight_directive is FlightDirective.PATHED
+        if pathed and not self.drone.waypoints:
+            # flight_path is flown once; replan_needed means nothing without a planner.
+            flight_log.event("predef_path_done")
+            return EndRun(self.drone, self.flight_settings, self.interdrone)
+
+        if not pathed and (self.drone.replan_needed is not None or not self.drone.waypoints):
             # An empty queue with nothing to replan around yet (waiting on the
             # other side's point A or the side-mate's photos) bounces straight back to
             # CalcScanPath with no other await in between -- across two
@@ -244,10 +259,7 @@ async def run(self: Scan) -> State:
             # is competing for its event loop); asyncio.sleep(0) costs it
             # nothing and fixes the concurrent-drones-in-one-process case.
             await asyncio.sleep(0)
-            if (self.flight_settings.flight_directive == "RealTimeGen"):
-                return CalcScanPath(self.drone, self.flight_settings, self.interdrone)
-            else:
-                return GenPreDefPath(self.drone, self.flight_settings, self.interdrone)
+            return CalcScanPath(self.drone, self.flight_settings, self.interdrone)
 
         # MISSION_ALTITUDE_M, not gotoWaypoint's own POIF-oriented default
         # (LEG_ALTITUDE_M) -- this is the mapping-mission scan loop.
@@ -259,6 +271,9 @@ async def run(self: Scan) -> State:
         # while it misses the waypoint's square; DroneShare then applies the photo.
         await _capture_and_mark_seen(self, self.drone.planner, reached)
 
+        if pathed:
+            # DroneShare needs drone.side (the planner's agent); go straight to the next waypoint.
+            return Scan(self.drone, self.flight_settings, self.interdrone)
         return DroneShare(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("Scan state canceled")

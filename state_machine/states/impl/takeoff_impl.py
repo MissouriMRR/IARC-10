@@ -16,10 +16,11 @@ from state_machine.drone import LEG_ALTITUDE_M, MISSION_ALTITUDE_M
 from state_machine.states.takeoff import Takeoff
 from state_machine.interdrone import CMD_MSG, get_input_or
 from state_machine.states.calc_scan_path import CalcScanPath
-from state_machine.flight_settings import SimMode
+from state_machine.states.gen_predef_path import GenPreDefPath
+from state_machine.flight_settings import FlightDirective, SimMode
 from time import monotonic
 
-# RPICamera and AirSimCamera are imported inside the MISSION branch below, not
+# RPICamera and MrrsimCamera are imported inside the MISSION branch below, not
 # here: importing RPICamera at module level pulls in picamera2, which only
 # exists on a Pi with the camera stack installed. That would make run.py
 # unimportable on a dev laptop or on any sim node without a camera, even for
@@ -109,18 +110,28 @@ async def run(self: Takeoff) -> State:
                 return POIF(self.drone, self.flight_settings, self.interdrone)
             ''' 
             if self.interdrone.get_cmd_msg() == CMD_MSG.MISSION or action_type.lower() == "mission":
-                configureField(self)
+                # The mission loop is picked here, on the ground, so a directive without
+                # one fails before takeoff. CalcScanPath starts the planner the first time
+                # it runs (planner.start_if_needed) -- no separate "initial" state.
+                match self.flight_settings.flight_directive:
+                    case FlightDirective.REAL_TIME_GEN:
+                        configureField(self)
+                        mission_state = CalcScanPath
+                    case FlightDirective.PATHED:
+                        mission_state = GenPreDefPath
+                    case directive:
+                        raise ValueError(f"No mission loop for flight directive {directive}")
                 # RPICamera.__init__ reads its config as a dict, not a path --
                 # parse the file first. initialize_camera() actually opens the
                 # camera/model (RPICamera.piCam is a class-level singleton, but
                 # scan_impl.py reads it off self.drone.camera, set here, so the
                 # camera survives even if something else touches the singleton).
                 if self.flight_settings.sim_mode is SimMode.AIRSIM:
-                    from vision.Cameras.AirSimCamera.AirSimCamera import AirSimCamera
+                    from vision.Cameras.MrrsimCamera.MrrsimCamera import MrrsimCamera
 
                     with open(AIRSIM_VISION_CONFIG_PATH) as vision_config_file:
                         vision_config = json.load(vision_config_file)
-                    camera = AirSimCamera(vision_config)
+                    camera = MrrsimCamera(vision_config)
                     camera.initialize_camera()
                 else:
                     from vision.Cameras.RPICamera.RPICamera import RPICamera
@@ -152,20 +163,8 @@ async def run(self: Takeoff) -> State:
                     )
                 await asyncio.sleep(5)
 
-                # CalcScanPath starts the planner the first time it runs
-                # (planner.start_if_needed) -- no separate "initial" state.
+                return mission_state(self.drone, self.flight_settings, self.interdrone)
 
-                # GenPreDefPath will do pretty much the same thing as Calc scan path except for
-                # the "Pathed" flight directive
-
-                if self.flight_settings.flight_directive == "RealTimeGen":
-                    return CalcScanPath(self.drone, self.flight_settings, self.interdrone)
-                elif self.flight_settings.flight_directive == "Pathed" or self.flight_settings.flight_directive == "Hybrid":
-                    return GenPreDefPath(self.drone, self.flight_settings, self.interdrone)
-                else:
-                    await asyncio.sleep(5)
-                    logging.warning("WARNING: flight directive invalid.")
-                    
             if self.interdrone.get_cmd_msg() == CMD_MSG.TAKEOFF or action_type.lower() == "takeoff":
                 if self.drone.id == 1:
 

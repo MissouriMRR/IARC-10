@@ -10,6 +10,7 @@ from state_machine.states.impl import (
     DroneShare,
     EndRun,
     ExpandNodes,
+    GenPreDefPath,
     Recall,
     Scan,
 )

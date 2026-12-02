@@ -92,23 +92,16 @@ async def run(self: GenPreDefPath) -> State:
     """
     Implements the run method for the GenPreDefPath state.
 
-    The planning step, the same on every drone: through its side agent
-    (flight/pathfinding/side_agent.py) it applies everything relayed in, works out the
-    side's claims from where both drones are, announces its own job, and queues its own
-    share for Scan. It finishes when its copy of the side's planner has nothing left.
-
-    This is also where a replan happens: Scan/DroneShare come back here after every photo
-    and whenever self.drone.replan_needed is set (relayed data), and this clears the flag.
+    Queues this drone's route from the mission config's flight_path (keyed by drone id
+    as a string, e.g. {"1": [{"lat": ..., "lon": ...}, ...]}) for Scan. Entered once,
+    from Takeoff: no planner, no replanning. Scan goes to EndRun when the queue is empty.
 
     Returns
     -------
     EndRun : State
-        If FlightSettings.max_flight_time has been exceeded (Drone.time_exceeded) -- skips
-        ExpandNodes, prioritizing getting home.
+        If FlightSettings.max_flight_time has been exceeded, or this drone has no route.
     Scan : State
-        To fly the queue (or poll again if it is empty).
-    ExpandNodes : State
-        Once there's nothing left to check on this side, or no route exists at all.
+        To fly the route.
 
     Raises
     ------
@@ -125,12 +118,13 @@ async def run(self: GenPreDefPath) -> State:
             flight_log.event("gen_predef_path_exceeded")
             return EndRun(self.drone, self.flight_settings, self.interdrone)
 
-        # Whatever triggered this entry is accounted for by the recompute below. Clear it
-        # before anything else can re-set it.
-        self.drone.replan_needed = None
+        points = (self.flight_settings.flight_path or {}).get(str(self.drone.id))
+        if not points:
+            logging.error("No flight_path entry for drone %d -- ending run", self.drone.id)
+            return EndRun(self.drone, self.flight_settings, self.interdrone)
 
-        self.drone.resetWaypoints(_build_waypoints(self.drone.id, self.flight_settings.flight_path[self.drone.id]))
-        
+        self.drone.resetWaypoints(_build_waypoints(self.drone.id, points))
+        flight_log.event("predef_path_loaded", waypoints=len(points))
         return Scan(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("GenPreDefPath state canceled")

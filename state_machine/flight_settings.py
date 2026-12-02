@@ -25,6 +25,16 @@ class SimMode(Enum):
     AIRSIM = "airsim"
 
 
+class FlightDirective(Enum):
+    """
+    How the mapping mission gets its waypoints. The values are the mission config's
+    flight_directive strings.
+    """
+
+    PATHED = "Pathed"  # fly each drone's route from the mission config's flight_path
+    REAL_TIME_GEN = "RealTimeGen"  # the planner generates the route during the mission
+
+
 class Side(Enum):
     """
     Distinguishes which field edge a drone's pathfinding graph starts from.
@@ -145,8 +155,8 @@ class FlightSettings:
         mission_type: str = "",
         sim_mode: SimMode = SimMode.REAL,
         mission_data_path: str = "flight/data/golf_data.json",
-        flight_directive: str = "RealTimeGen",
-        flight_path: list[dict[str, float]] | None = None
+        flight_directive: FlightDirective = FlightDirective.REAL_TIME_GEN,
+        flight_path: dict[str, list[dict[str, float]]] | None = None
     ) -> None:
         """
         Default Constructor for flight settings
@@ -186,8 +196,8 @@ class FlightSettings:
         self.__sim_mode: SimMode = sim_mode
         self.__mission_data_path: str = mission_data_path
         self.__mission_type: str = mission_type
-        self.__flight_directive: str = flight_directive
-        self.__flight_path: list[dict[str, float]] | None = flight_path
+        self.__flight_directive: FlightDirective = flight_directive
+        self.__flight_path: dict[str, list[dict[str, float]]] | None = flight_path
         self.__yolo_status: Event = Event()
 
         # Sides below are assigned by drone id, so the mission's drones must be exactly
@@ -316,6 +326,16 @@ class FlightSettings:
         if not any(d["id"] == resolved_id for d in all_drones):
             raise ValueError(f"Drone ID {resolved_id} not found in drone_info")
 
+        # Parsed here, before anything flies: a directive with no mission loop must stop
+        # run.py at startup, not leave a drone hovering after takeoff.
+        try:
+            flight_directive = FlightDirective(config["flight_directive"])
+        except ValueError:
+            raise ValueError(
+                f"flight_directive must be one of {[d.value for d in FlightDirective]},"
+                f" not {config['flight_directive']!r}"
+            ) from None
+
         config_settings: FlightSettings = FlightSettings(
             simple_takeoff=config["simple_takeoff"],
             app_opperable=config["app_opperable"],
@@ -334,61 +354,59 @@ class FlightSettings:
             mission_type=config["mission_type"],
             sim_mode=sim_mode,
             mission_data_path=sim_mode_config["mission_data_path"],
-            flight_directive=config["flight_directive"],
+            flight_directive=flight_directive,
             # Optional: Only needed if using a flight directive that uses flight paths
-            flight_path=config["flight_path"]
+            flight_path=config.get("flight_path") or None
         )
         return config_settings
 
     @property
-    def flight_directive(self) -> str:
+    def flight_directive(self) -> FlightDirective:
         """
-        Returns the mission type
-        
+        Returns the flight directive
+
         Returns
         -------
-        flight_directive : str
-            The type of flight that the drones should follow, either "Pathed", "RealTimeGen", or "Hybrid"
+        flight_directive : FlightDirective
+            How the mapping mission gets its waypoints (see FlightDirective)
         """
 
         return self.__flight_directive
 
     @flight_directive.setter
-    def flight_directive(self, flight_directive: str) -> None:
+    def flight_directive(self, flight_directive: FlightDirective) -> None:
         """
-        Sets the mission type
+        Sets the flight directive
 
         Parameters
         ----------
-        flight_directive : str
-            The type of flight that the drones should follow, either "Pathed", "RealTimeGen", or "Hybrid"
+        flight_directive : FlightDirective
+            How the mapping mission gets its waypoints (see FlightDirective)
         """
-        if flight_directive not in ["Pathed", "RealTimeGen", "Hybrid"]:
-            raise ValueError("flight_directive must be either 'Pathed', 'RealTimeGen', or 'Hybrid'")
         self.__flight_directive = flight_directive
 
     @property
-    def flight_path(self) -> str:
+    def flight_path(self) -> dict[str, list[dict[str, float]]] | None:
         """
         Returns the mission type
         
         Returns
         -------
-        flight_path : list[list[dict[str, float]]]
-            Pair Each drone with a List GPS coordinates (lat/lon) to goto in order
+        flight_path : dict[str, list[dict[str, float]]]
+            Drone id (as a string) -> list of GPS coordinates (lat/lon) to go to in order
         """
 
         return self.__flight_path
 
     @flight_path.setter
-    def flight_path(self, flight_path: str) -> None:
+    def flight_path(self, flight_path: dict[str, list[dict[str, float]]] | None) -> None:
         """
         Sets the mission type
 
         Parameters
         ----------
-        flight_path : list[list[dict[str, float]]]
-            Pair Each drone with a List GPS coordinates (lat/lon) to goto in order
+        flight_path : dict[str, list[dict[str, float]]]
+            Drone id (as a string) -> list of GPS coordinates (lat/lon) to go to in order
         """
 
         self.__flight_path = flight_path

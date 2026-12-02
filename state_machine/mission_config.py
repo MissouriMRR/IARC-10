@@ -74,11 +74,10 @@ class MissionConfig(TypedDict):
     max_flight_height : float
         Maximum flight altitude in metres.
     flight_directive : str
-        The type of flight that the drones should follow, either "Pathed", "RealTimeGen", or "Hybrid"
-        (Pathed: flies a path defined in flight path; RealTimeGen: flies a path that the drones generate through the mission;
-        Hybrid: Flies a predefined path, then begins real time gen flight [NOT IMPLEMENTED])
-    flight_path : list[list[dict[str, float]]]
-        Pair Each drone with a List GPS coordinates (lat/lon) to goto in order
+        The type of flight that the drones should follow, either "Pathed" or "RealTimeGen"
+        (Pathed: flies a path defined in flight path; RealTimeGen: flies a path that the drones generate through the mission)
+    flight_path : dict[str, list[dict[str, float]]]
+        Drone id (as a string) -> list of GPS coordinates (lat/lon) to go to in order
     """
 
     run_title: str
@@ -99,7 +98,7 @@ class MissionConfig(TypedDict):
     mission_type: str
     max_flight_height: float
     flight_directive: str
-    flight_path: NotRequired[list[dict[str, float]]]
+    flight_path: NotRequired[dict[str, list[dict[str, float]]]]
 
 
 def get_mission_config(config_path: str) -> MissionConfig:
