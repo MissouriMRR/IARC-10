@@ -54,9 +54,7 @@ class MessageType(Enum):
     PING_NACK = 527
     START_TAKEOFF = 530
     START_TAKEOFF_ACK = 531
-    START_DEMO = 535
-    START_DEMO_ACK = 536
-    DEMO_DONE = 537
+    # 535-537 retired (START_DEMO, START_DEMO_ACK, DEMO_DONE: the POIF demo): don't reuse.
     START_MISSION = 540
     START_MISSION_ACK = 541
     NEW_WAYPOINTS = 545
@@ -348,21 +346,6 @@ EXPECTED_SCHEMA: Final[dict[MessageType, dict[str, Any]]] = {
     },
     MessageType.START_TAKEOFF_ACK: {
         "id": MessageType.START_TAKEOFF_ACK,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    MessageType.START_DEMO: {
-        "id": MessageType.START_DEMO,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    MessageType.START_DEMO_ACK: {
-        "id": MessageType.START_DEMO_ACK,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    MessageType.DEMO_DONE: {
-        "id": MessageType.DEMO_DONE,
         "drones_to_send_data": tuple[int, ...],
         "sender_id": int,
     },

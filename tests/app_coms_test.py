@@ -58,12 +58,10 @@ QUIET_MESSAGES = {MessageType.PING, MessageType.PING_ACK, MessageType.HEARTBEAT}
 ACKED_COMMANDS = {
     MessageType.ARM: MessageType.ARM_ACK,
     MessageType.START_TAKEOFF: MessageType.START_TAKEOFF_ACK,
-    MessageType.START_DEMO: MessageType.START_DEMO_ACK,
     MessageType.START_MISSION: MessageType.START_MISSION_ACK,
 }
 # App commands with no ack: drone 1 is only checked for relaying them to each peer.
 RELAYED_COMMANDS = {
-    MessageType.DEMO_DONE,
     MessageType.LAND,
     MessageType.EMERGENCY_LAND,
     MessageType.DISARM,
@@ -294,12 +292,9 @@ async def fake_app(flight_settings: FlightSettings) -> None:
         await asyncio.sleep(wait)
 
     await send(MessageType.APP_CONFIG, {"ip": "127.0.0.1", "port": FAKE_APP_PORT}, wait=0.5)
-    # DEMO and MISSION are only accepted while cmd_msg is ARM, so re-arm before each.
+    # MISSION is only accepted while cmd_msg is ARM, so re-arm before it.
     await send(MessageType.ARM)
     await send(MessageType.START_TAKEOFF)
-    await send(MessageType.ARM)
-    await send(MessageType.START_DEMO)
-    await send(MessageType.DEMO_DONE)
     await send(MessageType.ARM)
     await send(MessageType.START_MISSION)
     await send(MessageType.REQUEST_SWARM_STATUS)

@@ -63,7 +63,7 @@ async def run(self: Takeoff) -> State:
         # Commands from the app arrive as cmd_msg, commands from the operator as
         # typed lines. In prompted mode both are live at once, so the prompt has
         # to be abandonable -- see get_input_or.
-        app_commands: tuple[CMD_MSG, ...] = (CMD_MSG.TAKEOFF, CMD_MSG.DEMO, CMD_MSG.MISSION)
+        app_commands: tuple[CMD_MSG, ...] = (CMD_MSG.TAKEOFF, CMD_MSG.MISSION)
 
         def commanded_by_app() -> bool:
             return self.interdrone.get_cmd_msg() in app_commands
@@ -72,14 +72,12 @@ async def run(self: Takeoff) -> State:
             logging.debug("Takeoff waiting -- cmd msg: %s", self.interdrone.get_cmd_msg())
             if self.flight_settings.mission_type == "Prompted":
                 typed: str | None = await get_input_or(
-                    "Enter action command (takeoff, demo, or mission): ", commanded_by_app
+                    "Enter action command (takeoff or mission): ", commanded_by_app
                 )
                 action_type = typed.strip() if typed is not None else ""
                 # Mirror a console command into cmd_msg so the rest of the swarm
                 # logic and the app's status view agree on what this drone is doing.
                 match action_type.lower():
-                    case "demo":
-                        self.interdrone.set_cmd_msg(CMD_MSG.DEMO)
                     case "mission":
                         self.interdrone.set_cmd_msg(CMD_MSG.MISSION)
                     case "takeoff":

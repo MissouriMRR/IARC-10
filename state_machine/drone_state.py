@@ -26,7 +26,6 @@ class DroneState:
         self._ping_response: bool = False
 
         # --- Mission Control Flags ---
-        self._demo_start: bool = False  # Flag for pre-programmed demonstration mode
         self._mission_start: bool = False  # Flag for autonomous mission execution
         self._list_of_waypoints: list[Waypoint] = []  # Collection of GPS/coordinate targets
         self._waypoint_up_to_date: bool = False
@@ -95,15 +94,6 @@ class DroneState:
     @takeoff.setter
     def takeoff(self, value) -> None:
         self._takeoff = value
-
-    # Demo Mode: Used for testing
-    @property
-    def demo_start(self) -> bool:
-        return self._demo_start
-
-    @demo_start.setter
-    def demo_start(self, value) -> None:
-        self._demo_start = value
 
     # Mission Status: Indicates if the drone is executing its primary objective
     @property

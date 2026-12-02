@@ -133,9 +133,9 @@ class CMD_MSG(Enum):
     NONE = 0
     ARM = 1
     TAKEOFF = 2
-    DEMO = 3
+    # 3 and 5 retired (were DEMO / DEMO_DONE, the POIF demo): don't reuse, the app
+    # reads these values in SWARM_STATUS.
     MISSION = 4
-    DEMO_DONE = 5
     MISSION_DONE = 6
     LAND = 7
     EMERGENCY_LAND = 8
@@ -435,47 +435,6 @@ class Interdrone:
 
         return all(state.takeoff is True for state in self.drone_states) or self.drone.id != 1
 
-    async def send_start_demo(self, drones_to_send_data: tuple[int, ...]) -> None:
-        """
-        Send a start demo message to the drone id passed as a parameter
-        """
-        demo_message: Message = Message.create(
-            id=MessageType.START_DEMO,
-            drones_to_send_data=drones_to_send_data,
-            sender_id=self.flight_settings.current_drone_ID,
-            data={},
-        )
-
-        self.send(demo_message)
-
-        return
-
-    async def send_demo_ack(self) -> None:
-        """
-        Sends demo_ack message.
-        Not used by drone 1, only recieved.
-        """
-        demo_ack_message: Message = Message.create(
-            id=MessageType.START_DEMO_ACK,
-            drones_to_send_data=(1,),
-            sender_id=self.flight_settings.current_drone_ID,
-            data={},
-        )
-
-        self.send(demo_ack_message)
-
-        return
-
-    async def all_demo_start(self) -> bool:
-        """
-        Used by drone one
-        Loop through all droneState objects to see if they have started demo
-        """
-        if not self.drone_states:
-            return True
-        print(f"Checking if all drones have started demo. Drone states: {self.drone_states}")
-        return all(state.demo_start is True for state in self.drone_states) or self.drone.id != 1
-
     async def send_start_mission(self, drones_to_send_data: tuple[int, ...]) -> None:
         """
         Send a start mission message to the drone id passed as a parameter.
@@ -512,7 +471,7 @@ class Interdrone:
         Used by drone one
         Loop through all droneState objects to see if they have started mission
         """
-        # No peers to wait for -- matches all_armed/all_demo_start's own
+        # No peers to wait for -- matches all_armed's own
         # convention for an empty drone_states (a solo mission). Returning
         # False here (as this used to) means drone.id==1's own
         # `while not await self.interdrone.all_mission_start()` loop in
@@ -1599,39 +1558,6 @@ class Interdrone:
                                 print(
                                     f"No DroneState found for drone_id={message.sender_id}! Something is ary!"
                                 )
-                        case MessageType.START_DEMO:
-                            print("GOT START DEMO MESSAGE")
-                            if self.cmd_msg == CMD_MSG.ARM:  # TODO VERIFY THIS IS CORRECT
-                                self.cmd_msg = CMD_MSG.DEMO
-                                if self.flight_settings.current_drone_ID == 1:
-                                    await self.send_start_demo(
-                                        drones_to_send_data=tuple(
-                                            self.flight_settings.other_drones_in_mission,
-                                        )
-                                    )
-                                else:
-                                    await self.send_demo_ack()
-                        case MessageType.START_DEMO_ACK:
-                            state = self.get_drone_state_from_id(message.sender_id)
-
-                            if state is not None:
-                                state.demo_start = True
-                            else:
-                                print(
-                                    f"No DroneState found for drone_id={message.sender_id}! Something is ary!"
-                                )
-                        case MessageType.DEMO_DONE:
-                            self.cmd_msg = CMD_MSG.DEMO_DONE
-                            if self.flight_settings.current_drone_ID == 1:
-                                demo_done_message: Message = Message.create(
-                                    id=MessageType.DEMO_DONE,
-                                    drones_to_send_data=tuple(
-                                        self.flight_settings.other_drones_in_mission,
-                                    ),
-                                    sender_id=self.flight_settings.current_drone_ID,
-                                    data={},
-                                )
-                                self.send(demo_done_message)
                         case MessageType.START_MISSION:
                             print("start mission recieved")
                             if self.cmd_msg == CMD_MSG.ARM:
