@@ -15,8 +15,9 @@
   "airsimIp": "127.0.0.1",
   "airsimVehicleName": "",
   "airsimCameraName": "0",
-  "hFovDeg": 90.0,
-  "vFovDeg": 58.72,
+  "mrrsimCameraName": "DownCamera",
+  "hFovDeg": 66.16,
+  "vFovDeg": 52.08,
   "cameraOffsetM": [0.0, 0.0, 0.0],
   "cameraMountRotationDeg": {"yaw": 0.0, "pitch": 0.0, "roll": 0.0}
 }
