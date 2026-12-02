@@ -244,8 +244,6 @@ async def run(self: Scan) -> State:
             await asyncio.sleep(0)
             return CalcScanPath(self.drone, self.flight_settings, self.interdrone)
 
-        # MISSION_ALTITUDE_M, not gotoWaypoint's own POIF-oriented default
-        # (LEG_ALTITUDE_M) -- this is the mapping-mission scan loop.
         reached = await self.drone.gotoWaypoint(altitude_m=MISSION_ALTITUDE_M)
         self.drone.last_reached_waypoint = reached
         flight_log.event("scan_waypoint_reached", waypoint=flight_log.waypoint_brief(reached))

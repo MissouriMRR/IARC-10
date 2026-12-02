@@ -12,7 +12,7 @@ from state_machine.state_tracker import (
 )
 from state_machine.states.land import Land
 from state_machine.states.state import State
-from state_machine.drone import LEG_ALTITUDE_M, MISSION_ALTITUDE_M
+from state_machine.drone import MISSION_ALTITUDE_M
 from state_machine.states.takeoff import Takeoff
 from state_machine.interdrone import CMD_MSG, get_input_or
 from state_machine.states.calc_scan_path import CalcScanPath
@@ -84,31 +84,6 @@ async def run(self: Takeoff) -> State:
                         self.interdrone.set_cmd_msg(CMD_MSG.MISSION)
                     case "takeoff":
                         self.interdrone.set_cmd_msg(CMD_MSG.TAKEOFF)
-            '''
-            OLD POIF STUFF
-            if self.interdrone.get_cmd_msg() == CMD_MSG.DEMO or action_type.lower() == "demo":
-                if self.drone.id == 1:
-
-                    await self.interdrone.send_start_demo(
-                        tuple(self.flight_settings.other_drones_in_mission)
-                    )
-
-                    while not await self.interdrone.all_demo_start():
-                        logging.info("Waiting for all drones to start the demo...")
-
-                        await asyncio.sleep(0.1)
-                else:
-                    await self.interdrone.send_start_demo(tuple([1]))
-                # Take off to exactly the altitude the POIF legs command, with no
-                # overshoot margin: every leg holds LEG_ALTITUDE_M, so climbing
-                # past it just means descending back down on the first leg.
-                await self.drone.takeoff(LEG_ALTITUDE_M, margin=0.0)
-                self.drone.startTime = monotonic()
-                await asyncio.sleep(5)
-            
-
-                return POIF(self.drone, self.flight_settings, self.interdrone)
-            ''' 
             if self.interdrone.get_cmd_msg() == CMD_MSG.MISSION or action_type.lower() == "mission":
                 # The mission loop is picked here, on the ground, so a directive without
                 # one fails before takeoff. CalcScanPath starts the planner the first time
@@ -179,9 +154,9 @@ async def run(self: Takeoff) -> State:
                 else:
                     await self.interdrone.send_takeoff_ack()
                 # CMD_MSG.TAKEOFF is a standalone "just take off and land"
-                # command -- not POIF (LEG_ALTITUDE_M) or the mapping
-                # mission (also MISSION_ALTITUDE_M, but for a different
-                # reason) -- MISSION_ALTITUDE_M chosen here too since
+                # command -- not the mapping mission (also
+                # MISSION_ALTITUDE_M, but for a different reason) --
+                # MISSION_ALTITUDE_M chosen here too since
                 # there's no competition rule tying this command to a
                 # specific altitude.
                 await self.drone.takeoff(MISSION_ALTITUDE_M)
