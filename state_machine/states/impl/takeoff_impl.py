@@ -36,23 +36,20 @@ async def run(self: Takeoff) -> State:
     """
     Implements the run method for the Takeoff state.
 
-    This method initiates the drone takeoff process and transitions to the Land state.
+    Waits for a TAKEOFF or MISSION command (from the app, or typed in Prompted mode),
+    takes off with the rest of the swarm, and hands over to the next state.
 
     Returns
     -------
-    Land : State
-        The next state after a successful takeoff.
+    State
+        Land after a TAKEOFF command (take off, then land). After a MISSION command,
+        the mission loop for the config's flight_directive: PathedFlight for Pathed
+        or CalcScanPath for RealTimeGen.
 
     Raises
     ------
     asyncio.CancelledError
         If the execution of the Takeoff state is canceled.
-
-    Notes
-    -----
-    This method is responsible for taking off the drone and transitioning it to the
-    land state, which represents the navigation phase to land the drone.
-
     """
     try:
         update_state("Takeoff")
@@ -177,16 +174,16 @@ Takeoff.run_callable = run
 def configureField(state: Takeoff) -> None:
     """
     Builds this drone's copy of its side's planner (Drone.planner) and the agent that drives
-    it (Drone.side, flight/pathfinding/side_agent.py) from the mission config. Every drone
-    gets both: a side's drones are equals.
+    it (Drone.side) from the mission config. Every drone gets both: a side's drones are equals.
 
-    Raises ValueError here, on the ground, if the field corners don't trace a simple
-    counter-clockwise quadrilateral (see flight/pathfinding/frame.py).
+    The planner modules imported below were removed in the codebase purge and are being
+    rebuilt (see TECHNICAL_DEBT.md). FlightSettings.from_mission_config refuses RealTimeGen
+    while they're missing; keep its PLANNER_MODULES in sync with these imports.
     """
     # Local import: calc_scan_path_impl's footprint constants are the planner's too.
     from state_machine.states.impl.calc_scan_path_impl import OVERLAP, SHAPE_SIZE_FT
-    # Local import: flight/pathfinding's planner was removed in the codebase purge and is
-    # being rebuilt, so only the MISSION path should fail on it, not every run.py start.
+    # Local import: these modules don't exist yet (see above), so importing them at module
+    # level would break every run.py start, not just RealTimeGen missions.
     from flight.pathfinding.mission_planner import make_planner
     from flight.pathfinding.side_agent import SideAgent
 
