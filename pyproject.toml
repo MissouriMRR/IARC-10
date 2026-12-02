@@ -13,10 +13,11 @@ dependencies = [
     "scipy>=1.18.0",
     "dronekit>=2.9.3",
     "typing-extensions>=4.0",
+    "pillow>=10.0",
 ]
 
 [project.optional-dependencies]
-# YOLO for AirSimCamera (--airsim missions) and vision/models/conversion.py.
+# YOLO for MrrsimCamera (-a/--airsim missions in MRRSim).
 # Pulls in torch + CUDA (~2 GB), so it is opt-in: uv run --extra vision ...
 vision = [
     "ultralytics>=8.4.14",
