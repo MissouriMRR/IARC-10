@@ -17,7 +17,6 @@ collections.Callable = collections.abc.Callable  # type: ignore[attr-defined]
 
 import dronekit
 
-from flight.utils.calculate_distance import calculate_distance
 from state_machine.flight_settings import SimMode
 from flight.waypoint import Waypoint, segment_distance
 import flight.flight_log as flight_log
@@ -128,7 +127,7 @@ class Drone:
     recall()
         Fly to the nearest field edge.
     return_to_launch()
-        Fly above home, then descend in RTL.
+        Fly home at mission altitude, then land in LAND mode.
     close()
         Close the DroneKit Vehicle.
     currentPosition()
@@ -291,29 +290,54 @@ class Drone:
         logging.info("Reached target altitude (%f m).", takeoff_alt)
 
     async def return_to_launch(self) -> None:
-        """Fly above the home location, then descend in RTL. Used by Land."""
-        home_loc = dronekit.LocationGlobalRelative(
-            self.vehicle.home_location.lat, self.vehicle.home_location.lon, 23
-        )  # Min alt should be in constants file
-        self.vehicle.simple_goto(home_loc)
-        logging.info("Moving to home lat/lon...")
-        while (
-            calculate_distance(
-                self.vehicle.location.global_relative_frame.lat,
-                self.vehicle.location.global_relative_frame.lon,
-                self.vehicle.location.global_relative_frame.alt,
-                home_loc.lat,
-                home_loc.lon,
-                home_loc.alt,
+        """Fly back above home at MISSION_ALTITUDE_M, then land there in LAND mode. Used by Land.
+
+        No climb first: the leg home is flown at mission altitude and leg speed,
+        like any other waypoint leg. If the home location can't be read, lands
+        where it is instead. Returns once the motors have disarmed.
+        """
+        home = self.vehicle.home_location
+        if home is None:
+            # DroneKit only fills home_location after the mission is downloaded.
+            await asyncio.to_thread(self._download_home)
+            home = self.vehicle.home_location
+
+        if home is None:
+            logging.warning("Home location unknown -- landing in place")
+            flight_log.event("rtl_no_home")
+        else:
+            logging.info("Moving to home lat/lon at %.1f m...", MISSION_ALTITUDE_M)
+            flight_log.event("rtl_start", home=(home.lat, home.lon), frm=self.currentPosition())
+            await move_to(
+                self.vehicle,
+                home.lat,
+                home.lon,
+                MISSION_ALTITUDE_M,
+                groundspeed=LEG_GROUNDSPEED_M_S,
+                tolerance=LEG_TOLERANCE_M,
+                max_tolerance=LEG_MAX_TOLERANCE_M,
             )
-            > 1
-        ):
-            await asyncio.sleep(0.5)
-        self.vehicle.mode = dronekit.VehicleMode("RTL")
+
         logging.info("Descending...")
-        while self.vehicle.location.global_relative_frame.alt > 0.2:
+        land_sent_at: float | None = None
+        while self.vehicle.armed:
+            # Mode sets are fire-and-forget over MAVLink: re-send until it takes.
+            if self.vehicle.mode.name != "LAND" and (
+                land_sent_at is None or time.monotonic() - land_sent_at >= 1.0
+            ):
+                self.vehicle.mode = dronekit.VehicleMode("LAND")
+                land_sent_at = time.monotonic()
             await asyncio.sleep(0.5)
-        logging.info("Reached ground.")
+        logging.info("Landed and disarmed.")
+        flight_log.event("rtl_landed")
+
+    def _download_home(self) -> None:
+        """Blocking: download the mission so DroneKit populates home_location."""
+        try:
+            self.vehicle.commands.download()
+            self.vehicle.commands.wait_ready()
+        except Exception as ex:
+            logging.warning("Could not download home location: %s", ex)
 
     async def close(self) -> None:
         """Close the owned DroneKit Vehicle object."""

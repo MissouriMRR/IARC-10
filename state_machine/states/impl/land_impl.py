@@ -15,17 +15,9 @@ async def run(self: Land) -> None:
     """
     Implements the run method for the Land state.
 
-    This method initiates the landing process of the drone and transitions to the Start state.
-
-    Returns
-    -------
-    Start : State
-        The next state after the drone has successfully landed.
-
-    Notes
-    -----
-    This method is responsible for initiating the landing process of the drone and transitioning
-    it back to the Start state, preparing for a new flight.
+    Flies back above the home location at mission altitude and lands there
+    (Drone.return_to_launch). Land is terminal: it returns no next state, so the
+    state machine finishes once the drone has landed and disarmed.
 
     """
     try:
@@ -38,8 +30,6 @@ async def run(self: Land) -> None:
             self.drone.position_stream.cancel()
             self.drone.position_stream = None
 
-        # Instruct the drone to land
-        self.drone.vehicle.airspeed = 20
         await self.drone.return_to_launch()
 
         logging.info("Land state complete.")

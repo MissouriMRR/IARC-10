@@ -387,8 +387,7 @@ class Interdrone:
         Loop through all droneState objects to see if they are armed.
         Return true they are, false otherwise.
         """
-        # Treat empty list as "not ready"
-
+        # No peers (a solo mission): nothing to wait for.
         if not self.drone_states:
             return True
 
@@ -430,8 +429,10 @@ class Interdrone:
         Used by drone one
         Loop through all droneState objects to see if they have taken off.
         """
+        # No peers (a solo mission): nothing to wait for. Returning False here
+        # left drone 1 waiting in Takeoff forever on a solo TAKEOFF command.
         if not self.drone_states:
-            return False
+            return True
 
         return all(state.takeoff is True for state in self.drone_states) or self.drone.id != 1
 

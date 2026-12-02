@@ -7,7 +7,6 @@ import dronekit
 
 import flight.flight_log as flight_log
 from state_machine.drone import Drone
-from state_machine.drone_state import DroneState
 from state_machine.state_machine import StateMachine
 from state_machine.states import Start
 from state_machine.flight_settings import FlightSettings, SimMode
@@ -17,6 +16,14 @@ from state_machine.interdrone import Interdrone
 # cancel-and-restart to bring it back before treating the flight as finished.
 # A restart takes a couple of event loop passes; this is generous.
 RESTART_GRACE_S: float = 2.0
+
+# Flight modes the flight code itself commands. Once the vehicle has been put in
+# GUIDED, any other mode means the safety pilot (or an autopilot failsafe) has
+# taken over, so the kill switch stands the state machine down.
+CODE_COMMANDED_MODES: frozenset[str] = frozenset({"GUIDED", "LAND", "RTL"})
+
+# How often the kill switch polls the flight mode.
+KILL_SWITCH_POLL_S: float = 0.25
 
 
 class FlightManager:
@@ -81,11 +88,14 @@ class FlightManager:
             interdrone_state,
         )
         state_machine_task: asyncio.Task[None] = asyncio.ensure_future(state_machine.run())
-        interdrone_state_task: asyncio.Task[None] = asyncio.ensure_future(
+        # Held on self: the event loop keeps only weak references to tasks.
+        self._interdrone_task: asyncio.Task[None] = asyncio.ensure_future(
             interdrone_state.start_interdrone()
         )
         # TODO START INTERDRONE TASK IN STATE MACHINE TOO
-        asyncio.ensure_future(self.kill_switch(state_machine_task))
+        self._kill_switch_task: asyncio.Task[None] = asyncio.ensure_future(
+            self.kill_switch(state_machine_task, state_machine)
+        )
 
         try:
             while True:
@@ -115,31 +125,41 @@ class FlightManager:
         finally:
             position_logger.stop()
 
-    async def kill_switch(self, state_machine_process: asyncio.Task[None]) -> None:
+    async def kill_switch(
+        self, state_machine_process: asyncio.Task[None], state_machine: StateMachine
+    ) -> None:
         """
-        Enable the kill switch and wait until it activates. The drone should be
-        in manual mode after this method returns.
-        Continuously check for whether or not the kill switch has been activated.
+        Wait for the safety pilot to take over, then stand the state machine down.
+
+        Arms once the vehicle has first reached GUIDED (Start puts it there), so
+        the mode it boots in doesn't trip it. From then on, any mode outside
+        CODE_COMMANDED_MODES fires it: the state machine is cancelled -- both the
+        original run task and any run a cancel-and-restart started -- and the
+        pilot keeps manual control.
 
         Parameters
         ----------
         state_machine_process: asyncio.Task
-            The task running the state machine to kill. This task will
-            be cancelled.
+            The task running the state machine. This task will be cancelled.
+        state_machine: StateMachine
+            The state machine, so a restarted run (StateMachine.run_task) is
+            cancelled too.
         """
-
-        # connect to the drone
-        logging.debug("Kill switch running")
-
-        await self.drone.connect_drone()
+        logging.debug("Kill switch waiting for GUIDED")
+        while self.drone.vehicle.mode.name != "GUIDED":
+            await asyncio.sleep(KILL_SWITCH_POLL_S)
         logging.info("Kill switch has been enabled.")
 
-        while self.drone.vehicle.mode.name != "POSITION":
-            await asyncio.sleep(0.5)
+        while self.drone.vehicle.mode.name in CODE_COMMANDED_MODES:
+            await asyncio.sleep(KILL_SWITCH_POLL_S)
 
-        logging.critical("Kill switch activated. Terminating state machine.")
+        mode = self.drone.vehicle.mode.name
+        logging.critical("Kill switch activated (mode=%s). Terminating state machine.", mode)
+        flight_log.event("kill_switch", mode=mode, armed=self.drone.vehicle.armed)
 
         state_machine_process.cancel()
+        if state_machine.run_task is not None:
+            state_machine.run_task.cancel()
 
     async def _graceful_exit(self) -> None:
         """
