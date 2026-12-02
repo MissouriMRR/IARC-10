@@ -1,8 +1,5 @@
 """Implements the behavior of the Start state."""
 
-from typing import Any
-
-
 import asyncio
 import logging
 import time

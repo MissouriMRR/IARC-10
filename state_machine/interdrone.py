@@ -1489,8 +1489,8 @@ class Interdrone:
                             if state is not None:
                                 state.armed = True
                             else:
-                                print(
-                                    f"No DroneState found for drone_id={message.sender_id}. Something is ary!"
+                                logging.warning(
+                                    "No DroneState found for drone_id=%s", message.sender_id
                                 )
                         case MessageType.ARM_NACK:
                             # A NACK from ourselves can only have come from the client's
@@ -1501,8 +1501,8 @@ class Interdrone:
                                 )
                             else:
                                 # Try and resend ARM to drone that sent NACK
-                                print(
-                                    f"Drone {message.sender_id} failed to arm. Resending message."
+                                logging.warning(
+                                    "Drone %s failed to arm. Resending ARM.", message.sender_id
                                 )
                                 await self.send_ARM(drones_to_send_data=(message.sender_id,))
                         case MessageType.PING:
@@ -1554,11 +1554,11 @@ class Interdrone:
                             if state is not None:
                                 state.takeoff = True
                             else:
-                                print(
-                                    f"No DroneState found for drone_id={message.sender_id}! Something is ary!"
+                                logging.warning(
+                                    "No DroneState found for drone_id=%s", message.sender_id
                                 )
                         case MessageType.START_MISSION:
-                            print("start mission recieved")
+                            logging.info("START_MISSION received")
                             if self.cmd_msg == CMD_MSG.ARM:
                                 self.cmd_msg = CMD_MSG.MISSION
                                 if self.flight_settings.current_drone_ID == 1:
@@ -1575,8 +1575,8 @@ class Interdrone:
                             if state is not None:
                                 state.mission_start = True
                             else:
-                                print(
-                                    f"No DroneState found for drone_id={message.sender_id}! Something is ary!"
+                                logging.warning(
+                                    "No DroneState found for drone_id=%s", message.sender_id
                                 )
                         case MessageType.NEW_WAYPOINTS:
                             # Get state and set list_of_waypoints
