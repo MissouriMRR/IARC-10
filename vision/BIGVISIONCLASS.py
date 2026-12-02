@@ -1,9 +1,8 @@
 from vision.common.image import Image
 from vision.common.detection import Detection
 from vision.Cameras.baseCamera import BaseCamera
-from math import sin, acos
-import dronekit
-from common.drone_coordinates import DronePose, GimbalPose, pixel_to_geocoord_gimbal
+from math import sin, acos, degrees
+from vision.common.drone_coordinates import DronePose
 from vision.common.mine import Mine
 
 # The vote lives in vision.common.mine_voting so it stays importable without
@@ -105,6 +104,9 @@ class Vision:
 
     def _cluster(self, mines_to_check: list[Detection], cluster_threshold: float) -> None:
         """
+        TODO: broken and not called anywhere yet -- great_circle takes four
+        coordinates (p_lon, p_lat, q_lon, q_lat), and Detection has no world_coords.
+
         goes through the mine list and deletes the most recent entry
         if the a mine is found with world coordinates within some
         threshold euclidean distance
@@ -128,31 +130,36 @@ class Vision:
             if mine in self.mine_list:
                 self.mine_list.remove(mine)
 
-    def get_mine_location(self, dronePose: DronePose, mine: Detection) -> tuple[float, float]:
-        # convert mine pixel coordinates to world coordinates using drone GPS and gimbal angle
-        ground = pixel_to_geocoord_gimbal(
-            px=mine.box[0],  # box is (cx, cy, w, h) in image pixels
-            py=mine.box[1],
-            image_width=mine.imageSize[0],
-            image_height=mine.imageSize[1],
-            h_fov=self.visionConfig["h_fov"],
-            v_fov=self.visionConfig["v_fov"],
-            drone=dronePose,
-            gimbal=GimbalPose(yaw=0, pitch=-90, roll=0),
+    def get_mine_location(
+        self, dronePose: DronePose, mine: Detection
+    ) -> tuple[float, float] | None:
+        """Ground (lat, lon) of a detection's box centre, or None if its ray misses the ground.
+
+        Goes through the camera (BaseCamera.get_pixel_coordinate) so its FOV, mount
+        offset and mount rotation apply -- the same path Scan uses for footprints.
+        """
+        return self.camera.get_pixel_coordinate(
+            mine.box[0],  # box is (cx, cy, w, h) in image pixels
+            mine.box[1],
+            mine.imageSize[0],
+            mine.imageSize[1],
+            dronePose,
         )
-        return ground
 
     # Whether or not to save images is defined in the config.json
     def scan(self, targetDetectionType: DetectionType) -> list[Mine]:
-        location = [
-            self.drone.location.global_frame.lat,
-            self.drone.location.global_frame.lon,
-            self.drone.location.global_frame.alt,
-        ]
-        pitch = self.drone.attitude.pitch
-        yaw = self.drone.attitude.yaw
-        roll = self.drone.attitude.roll
-        drone_position = DronePose(location[0], location[1], location[2], yaw, pitch, roll)
+        # self.drone is the dronekit Vehicle. Altitude is relative to home (≈ AGL on a
+        # flat field), not MSL; dronekit's attitude is radians, DronePose wants degrees.
+        location = self.drone.location.global_relative_frame
+        attitude = self.drone.attitude
+        drone_position = DronePose(
+            lat=location.lat,
+            lon=location.lon,
+            altitude=location.alt,
+            yaw=degrees(attitude.yaw),
+            pitch=degrees(attitude.pitch),
+            roll=degrees(attitude.roll),
+        )
 
         if targetDetectionType == DetectionType.MINE:
             if self.visionConfig.get("useVoting", True):

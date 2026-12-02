@@ -39,12 +39,10 @@ async def _check_photo_latlon(drone) -> tuple[float, float] | None:
     same hover position, just a separate frame.
 
     BYPASSES multi-frame voting for now (config.json's useVoting/
-    scanFrames/minFrameHits/minAverageConfidence) -- that machinery has no
-    orchestrator anywhere reachable (vision.BIGVISIONCLASS.Vision would be
-    it, but has its own separate, unrelated bugs -- see scan_impl.py's own
-    docstring for why it's bypassed too) -- so this is single-shot
-    detection only, taking whatever capture_and_detect_mines() returns
-    from ONE frame.
+    scanFrames/minFrameHits/minAverageConfidence): the voting orchestrator,
+    vision.BIGVISIONCLASS.Vision.scan, isn't wired into this state yet -- so
+    this is single-shot detection only, taking whatever
+    capture_and_detect_mines() returns from ONE frame.
     """
     camera = drone.camera
     if camera is None:

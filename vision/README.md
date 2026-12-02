@@ -1,4 +1,20 @@
-# Raspberry Pi Setup — IARC-10 Mine Detection
+# IARC-10 Vision — Mine Detection
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `Cameras/baseCamera.py` | Camera interface, plus pixel → ground (lat, lon) projection using the camera's FOV, mount offset and mount rotation. |
+| `Cameras/RPICamera/` | The Pi's IMX500 camera: on-sensor inference with `models/best_imx_model/network.rpk`. Config: `config.json`. |
+| `Cameras/MrrsimCamera/` | The MRRSim camera (`-a` runs): frames streamed from the sim, YOLO on the host with `models/2-16-2026/v11s_2-16.pt` (needs `uv run --extra vision`). Config: `airsim_config.json`. |
+| `common/` | Shared types (`Detection`, `Image`, ...), `drone_coordinates.py` (the projection math), `mine_voting.py` (the multi-frame vote). |
+| `BIGVISIONCLASS.py` | `Vision.scan()`: burst capture + vote + geolocation. Not wired into the flight states yet (they do single-shot detection). |
+| `models/` | `best_imx_model/` (Pi), `2-16-2026/v11s_2-16.pt` (sim) and `v11s_2-16.rpk` (the same model built for the IMX500, not used by any config yet). |
+| `tests/` | Bench and hardware scripts, plus the off-Pi tests (see the end of this file). |
+
+Takeoff picks the camera: `MrrsimCamera` for `-a` runs, otherwise `RPICamera`.
+
+# Raspberry Pi Setup
 
 ## 1. Install system packages
 
@@ -17,11 +33,12 @@ source $HOME/.local/bin/env
 ## 2.5. Setup the Camera Firmware
 
 Setup the camera firmware.
-'''bash
+
+```bash
 sudo apt update && sudo apt full-upgrade
 sudo apt install imx500-all
 sudo reboot
-'''
+```
 
 ## 3. Clone the repo
 
@@ -86,10 +103,13 @@ uv pip install apriltags
 
 ## 8. Setup Camera Model
 
-Go to vision\models and run the following:
+The Pi's model is committed ready to use: `models/best_imx_model/network.rpk`
+(`modelPath` in `config.json`). To deploy a new model, package the IMX export
+from your training run (the export artifacts are not kept in the repo) and point
+`modelPath` at the result:
 
 ```bash
-imx500-package -i packerOut.zip -o .
+imx500-package -i <export dir>/packerOut.zip -o <output dir>
 ```
 
 ## 9. Run vision code (from the vision directory)!
@@ -152,15 +172,15 @@ IoU in image space.
 
 The vote itself lives in `common/mine_voting.py`, deliberately kept free of
 `dronekit`, `picamera2`, and `PIL` so it can be imported and tested anywhere.
-`BIGVISIONCLASS.py` re-exports it, so existing imports from there still work.
+`BIGVISIONCLASS.py` imports it for `Vision.scan()`.
 
 Config keys (in `config.json` / `tests/mine_detection_config.json`):
 
 | key | default | meaning |
 | --- | --- | --- |
 | `useVoting` | true | vote across a burst; `false` scans with a single frame |
-| `scanFrames` | 5 | frames captured per scan |
-| `minFrameHits` | 3 | frames a candidate must appear in to be confirmed |
+| `scanFrames` | 10 | frames captured per scan |
+| `minFrameHits` | 4 | frames a candidate must appear in to be confirmed |
 | `minAverageConfidence` | 0.70 | mean score across those frames, inclusive |
 | `voteIoU` | 0.45 | box overlap needed to call two frames' detections the same object |
 | `voteThreshold` | 0.30 | per-frame cutoff for what enters the vote |
@@ -191,7 +211,7 @@ Inference runs on the IMX500 sensor, not the Pi, and is pipelined into the frame
 stream — `capture_and_detect_mines()` waits for the next frame and reads an
 output tensor the sensor already computed. An N-frame scan therefore costs N
 camera frame intervals (~33 ms each at the default 30 fps inference rate), not N
-model runs. A 5-frame scan is ~170 ms. Uploading the `.rpk` to the sensor is a
+model runs. A 10-frame scan (the configured default) is ~330 ms. Uploading the `.rpk` to the sensor is a
 one-time startup cost, not a per-scan one.
 
 Measure it on real hardware with:
@@ -202,13 +222,13 @@ uv run vision/tests/scan_timing_test.py
 
 ### Caveat: the frames are captured back to back
 
-At ~33 ms apart the five frames are highly correlated. A false positive that is
-*stable* — a rock, a shadow, a patch of dirt — will appear in all five and pass
+At ~33 ms apart the burst's frames are highly correlated. A false positive that is
+*stable* — a rock, a shadow, a patch of dirt — will appear in every frame and pass
 the hit count exactly as a real mine does; only `minAverageConfidence` rejects
 it. Voting suppresses flicker, not persistent misclassification. If persistent
 false positives turn out to be the problem, spacing the frames out (so drone
 motion changes the viewpoint between them) is the lever, and it costs flight
-time: 200 ms spacing makes a scan ~1 s, 500 ms makes it ~2.5 s.
+time: at 10 frames, 200 ms spacing makes a scan ~2 s, 500 ms makes it ~5 s.
 
 Fast drift is the opposite failure: if the drone moves enough that a mine's box
 shifts by more than `voteIoU` allows between frames, each frame starts its own
