@@ -35,6 +35,30 @@ class FlightDirective(Enum):
     REAL_TIME_GEN = "RealTimeGen"  # the planner generates the route during the mission
 
 
+def _check_flight_path(flight_path: object, drone_ids: list[int]) -> None:
+    """
+    Raises ValueError unless every drone in the mission has a non-empty route of
+    {"lat": number, "lon": number} points. PathedFlight reads the route after takeoff,
+    so a bad one has to stop run.py here, on the ground.
+    """
+    if not isinstance(flight_path, dict):
+        raise ValueError(
+            'A Pathed mission needs flight_path: {"<drone id>": [{"lat": ..., "lon": ...}, ...]}'
+        )
+    for drone_id in drone_ids:
+        route = flight_path.get(str(drone_id))
+        if not isinstance(route, list) or not route:
+            raise ValueError(f"flight_path has no route for drone {drone_id}")
+        for i, point in enumerate(route):
+            if not isinstance(point, dict) or not all(
+                isinstance(point.get(key), (int, float)) for key in ("lat", "lon")
+            ):
+                raise ValueError(
+                    f'flight_path["{drone_id}"][{i}] must be {{"lat": number, "lon": number}},'
+                    f" not {point!r}"
+                )
+
+
 class Side(Enum):
     """
     Distinguishes which field edge a drone's pathfinding graph starts from.
@@ -336,6 +360,11 @@ class FlightSettings:
                 f" not {config['flight_directive']!r}"
             ) from None
 
+        # Optional: only Pathed missions fly a flight_path.
+        flight_path = config.get("flight_path") or None
+        if flight_directive is FlightDirective.PATHED:
+            _check_flight_path(flight_path, config["drones_in_mission"])
+
         config_settings: FlightSettings = FlightSettings(
             simple_takeoff=config["simple_takeoff"],
             app_opperable=config["app_opperable"],
@@ -355,8 +384,7 @@ class FlightSettings:
             sim_mode=sim_mode,
             mission_data_path=sim_mode_config["mission_data_path"],
             flight_directive=flight_directive,
-            # Optional: Only needed if using a flight directive that uses flight paths
-            flight_path=config.get("flight_path") or None
+            flight_path=flight_path,
         )
         return config_settings
 

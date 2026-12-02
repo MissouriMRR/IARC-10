@@ -16,7 +16,7 @@ from state_machine.drone import LEG_ALTITUDE_M, MISSION_ALTITUDE_M
 from state_machine.states.takeoff import Takeoff
 from state_machine.interdrone import CMD_MSG, get_input_or
 from state_machine.states.calc_scan_path import CalcScanPath
-from state_machine.states.gen_predef_path import GenPreDefPath
+from state_machine.states.pathed_flight import PathedFlight
 from state_machine.flight_settings import FlightDirective, SimMode
 from time import monotonic
 
@@ -118,7 +118,7 @@ async def run(self: Takeoff) -> State:
                         configureField(self)
                         mission_state = CalcScanPath
                     case FlightDirective.PATHED:
-                        mission_state = GenPreDefPath
+                        mission_state = PathedFlight
                     case directive:
                         raise ValueError(f"No mission loop for flight directive {directive}")
                 # RPICamera.__init__ reads its config as a dict, not a path --

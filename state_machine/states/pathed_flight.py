@@ -1,19 +1,20 @@
-"""Declares the GenPreDefPath state class."""
+"""Declares the PathedFlight state class."""
 
 from typing import Awaitable, Callable, ClassVar
 
 from state_machine.states.state import State
 
 
-class GenPreDefPath(State):
+class PathedFlight(State):
     """
-    The GenPreDefPath state of the state machine.
+    The PathedFlight state of the state machine.
 
-    This state represents the phase in which the drone is reading the predefined the path to scan.
+    This state represents the Pathed mission: the drone flies its route from the
+    mission config's flight_path, taking a photo at each waypoint.
 
     Attributes
     ----------
-    run_callable : ClassVar[Callable[["GenPreDefPath"], Awaitable[State]]]
+    run_callable : ClassVar[Callable[["PathedFlight"], Awaitable[State]]]
         The callable object to call when this state is run. This object is
         shared between all instances of this class.
 
@@ -24,8 +25,7 @@ class GenPreDefPath(State):
         to transition to.
     """
 
-    run_callable: ClassVar[Callable[["GenPreDefPath"], Awaitable[State]]]
+    run_callable: ClassVar[Callable[["PathedFlight"], Awaitable[State]]]
 
     def run(self) -> Awaitable[State]:
-
         return self.run_callable()

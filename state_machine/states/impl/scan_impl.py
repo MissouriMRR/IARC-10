@@ -5,7 +5,6 @@ import logging
 import math
 
 import flight.flight_log as flight_log
-from state_machine.flight_settings import FlightDirective
 from flight.utils.goto import move_to
 from state_machine.drone import (
     LEG_GROUNDSPEED_M_S,
@@ -84,15 +83,6 @@ async def _capture_and_mark_seen(self: Scan, planner, waypoint) -> None:
             return
         self.drone.last_captured_image = image
 
-        # Pathed has no planner to mark coverage on: one photo, no climb.
-        if self.flight_settings.flight_directive is FlightDirective.PATHED:
-            flight_log.event(
-                "photo_captured",
-                waypoint=flight_log.waypoint_brief(waypoint),
-                size=image.image.size,
-            )
-            return
-
         location = vehicle.location.global_relative_frame
         attitude = vehicle.attitude
         altitude_agl_m = self.drone.rangefinder_altitude_agl_m
@@ -105,59 +95,58 @@ async def _capture_and_mark_seen(self: Scan, planner, waypoint) -> None:
             )
             altitude_agl_m = MISSION_ALTITUDE_M
 
-        if self.flight_settings.flight_directive is FlightDirective.REAL_TIME_GEN:
-            drone_pose = DronePose(
-                lat=location.lat,
-                lon=location.lon,
-                altitude=altitude_agl_m,
-                # dronekit's Attitude is in radians; DronePose expects degrees.
-                yaw=math.degrees(attitude.yaw),
-                pitch=math.degrees(attitude.pitch),
-                roll=math.degrees(attitude.roll),
+        drone_pose = DronePose(
+            lat=location.lat,
+            lon=location.lon,
+            altitude=altitude_agl_m,
+            # dronekit's Attitude is in radians; DronePose expects degrees.
+            yaw=math.degrees(attitude.yaw),
+            pitch=math.degrees(attitude.pitch),
+            roll=math.degrees(attitude.roll),
+        )
+
+        width, height = image.image.size
+        top_left, top_right, bottom_left, bottom_right = camera.get_image_corner_coordinates(
+            width, height, drone_pose
+        )
+        if None in (top_left, top_right, bottom_left, bottom_right):
+            logging.warning(
+                "drone %d: a corner ray never reached the ground -- skipping footprint marking",
+                self.drone.id,
             )
+            return
 
-            width, height = image.image.size
-            top_left, top_right, bottom_left, bottom_right = camera.get_image_corner_coordinates(
-                width, height, drone_pose
+        # get_image_corner_coordinates returns (top_left, top_right,
+        # bottom_left, bottom_right) -- a diagonal-crossing order, not a
+        # perimeter walk. The coverage fill is a simple-polygon test, so the
+        # corners must be reordered to trace the rectangle's actual edges
+        # (top_left, top_right, bottom_right, bottom_left) or the "polygon"
+        # self-intersects and the coverage test is wrong.
+        corners = [top_left, top_right, bottom_right, bottom_left]
+        planner.own_footprint(corners)
+        self.drone.last_photo_corners_latlon = corners
+
+        # None: the waypoint's cell is off the field, so no altitude can cover it.
+        if planner.cell_seen_at(waypoint.lat, waypoint.long) is not False:
+            return
+
+        attempts += 1
+        next_altitude_agl_m = altitude_agl_m + CAMERA_CLIMB_STEP_M
+        if attempts >= MAX_CAMERA_CLIMB_ATTEMPTS or next_altitude_agl_m > self.flight_settings.max_flight_height:
+            flight_log.event(
+                "photo_coverage_incomplete",
+                waypoint=flight_log.waypoint_brief(waypoint),
+                attempts=attempts,
+                altitude_agl_m=altitude_agl_m,
             )
-            if None in (top_left, top_right, bottom_left, bottom_right):
-                logging.warning(
-                    "drone %d: a corner ray never reached the ground -- skipping footprint marking",
-                    self.drone.id,
-                )
-                return
-
-            # get_image_corner_coordinates returns (top_left, top_right,
-            # bottom_left, bottom_right) -- a diagonal-crossing order, not a
-            # perimeter walk. The coverage fill is a simple-polygon test, so the
-            # corners must be reordered to trace the rectangle's actual edges
-            # (top_left, top_right, bottom_right, bottom_left) or the "polygon"
-            # self-intersects and the coverage test is wrong.
-            corners = [top_left, top_right, bottom_right, bottom_left]
-            planner.own_footprint(corners)
-            self.drone.last_photo_corners_latlon = corners
-
-            # None: the waypoint's cell is off the field, so no altitude can cover it.
-            if planner.cell_seen_at(waypoint.lat, waypoint.long) is not False:
-                return
-
-            attempts += 1
-            next_altitude_agl_m = altitude_agl_m + CAMERA_CLIMB_STEP_M
-            if attempts >= MAX_CAMERA_CLIMB_ATTEMPTS or next_altitude_agl_m > self.flight_settings.max_flight_height:
-                flight_log.event(
-                    "photo_coverage_incomplete",
-                    waypoint=flight_log.waypoint_brief(waypoint),
-                    attempts=attempts,
-                    altitude_agl_m=altitude_agl_m,
-                )
-                logging.warning(
-                    "drone %d: waypoint %d's target cell still not fully covered after"
-                    " %d climb(s) -- giving up",
-                    self.drone.id,
-                    waypoint.waypoint_id,
-                    attempts,
-                )
-                return
+            logging.warning(
+                "drone %d: waypoint %d's target cell still not fully covered after"
+                " %d climb(s) -- giving up",
+                self.drone.id,
+                waypoint.waypoint_id,
+                attempts,
+            )
+            return
 
         current = vehicle.location.global_relative_frame
         target_relative_alt = current.alt + CAMERA_CLIMB_STEP_M
@@ -241,13 +230,7 @@ async def run(self: Scan) -> State:
             flight_log.event("scan_time_exceeded")
             return EndRun(self.drone, self.flight_settings, self.interdrone)
 
-        pathed = self.flight_settings.flight_directive is FlightDirective.PATHED
-        if pathed and not self.drone.waypoints:
-            # flight_path is flown once; replan_needed means nothing without a planner.
-            flight_log.event("predef_path_done")
-            return EndRun(self.drone, self.flight_settings, self.interdrone)
-
-        if not pathed and (self.drone.replan_needed is not None or not self.drone.waypoints):
+        if self.drone.replan_needed is not None or not self.drone.waypoints:
             # An empty queue with nothing to replan around yet (waiting on the
             # other side's point A or the side-mate's photos) bounces straight back to
             # CalcScanPath with no other await in between -- across two
@@ -271,9 +254,6 @@ async def run(self: Scan) -> State:
         # while it misses the waypoint's square; DroneShare then applies the photo.
         await _capture_and_mark_seen(self, self.drone.planner, reached)
 
-        if pathed:
-            # DroneShare needs drone.side (the planner's agent); go straight to the next waypoint.
-            return Scan(self.drone, self.flight_settings, self.interdrone)
         return DroneShare(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("Scan state canceled")

@@ -9,6 +9,6 @@ from state_machine.states.impl.calc_scan_path_impl import CalcScanPath
 from state_machine.states.impl.drone_share_impl import DroneShare
 from state_machine.states.impl.end_run_impl import EndRun
 from state_machine.states.impl.expand_nodes_impl import ExpandNodes
-from state_machine.states.impl.gen_predef_path_impl import GenPreDefPath
+from state_machine.states.impl.pathed_flight_impl import PathedFlight
 from state_machine.states.impl.recall_impl import Recall
 from state_machine.states.impl.scan_impl import Scan
