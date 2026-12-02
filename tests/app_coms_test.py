@@ -2,7 +2,7 @@
 App communications test: checks that commands from the app reach drone 1, get
 distributed to the rest of the swarm, and that the acks/replies make it back.
 
-Run it on every drone in the mission, the same way as networking_main.py:
+Run it on every drone in the mission, the same way as networking_test.py:
 
     python app_coms_test.py -i 1 [--fake-app]
     python app_coms_test.py -i 2

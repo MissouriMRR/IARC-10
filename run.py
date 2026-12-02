@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
-Main runnable file for the codebase
+Main runnable file for the codebase: one process per drone.
 
-If running for competition, make sure that the following is set:
-- Waypoints in flight/data/competition_data.json
+    uv run run.py [-i ID] [-s | -a] [--config PATH]
+
+Before flying, check the mission config (mission_config.json by default; see the
+README for every key), in particular self_id/-i, drone_info and flight_path.
 """
 
 import asyncio

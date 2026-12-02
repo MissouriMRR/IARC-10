@@ -96,7 +96,7 @@ async def run(self: DroneShare) -> State:
     at the waypoint Scan flew to (self.drone.last_reached_waypoint), then the side agent
     applies the photo to this drone's copy of the side's planner, relays new mines and the
     footprint to the other side, and sends the photo to the side-mate (SHARE_PHOTOS). A
-    photo with no footprint and no mine counts as a miss (side_agent.failed_photo).
+    photo with no footprint and no mine counts as a miss (Drone.side.failed_photo).
 
     Returns
     -------

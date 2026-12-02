@@ -31,9 +31,7 @@ _FALLBACK_SHAPE_SIZE_FT = (6.0, 4.0)
 def _camera_footprint_ft(altitude_m: float, config_path: str) -> tuple[float, float]:
     """Ground footprint (along_ft, across_ft) of one photo at altitude_m,
     derived from vision/config.json's own hFovDeg/vFovDeg -- straight-
-    down flat-ground approximation (2 * altitude * tan(fov / 2)), the
-    same formula flight/pathfinding/path_subdivision.py's own (dead,
-    unreachable) ground_covered_image uses. This is only ever used to
+    down flat-ground approximation (2 * altitude * tan(fov / 2)). This is only ever used to
     decide how far apart to SPACE planned waypoints -- Scan's own
     _capture_and_mark_seen computes the REAL per-photo footprint later,
     via full ray-casting (BaseCamera.get_image_corner_coordinates), for
@@ -120,7 +118,7 @@ async def run(self: CalcScanPath) -> State:
     Implements the run method for the CalcScanPath state.
 
     The planning step, the same on every drone: through its side agent
-    (flight/pathfinding/side_agent.py) it applies everything relayed in, works out the
+    (Drone.side) it applies everything relayed in, works out the
     side's claims from where both drones are, announces its own job, and queues its own
     share for Scan. It finishes when its copy of the side's planner has nothing left.
 

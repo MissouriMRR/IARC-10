@@ -1,27 +1,32 @@
-# Team 5 Interdrone Communication
+# Interdrone Communication
 
-Missouri S&T Multirotor Drone Design Team's code for inter-drone communication for the 2026 IARC competition.
+The networking layer drones use to talk to each other and to the ground-control app. Each
+drone runs a TCP server and client on a background thread (`networking_thread.py`, `server.py`,
+`client.py`) and exchanges JSON messages defined in `message_types.py`. The flight code drives it
+through `state_machine/interdrone.py`.
 
-## Environment Setup:
+It is part of the main project, not a separate package: run everything from the repo root with
+the root environment (`uv sync` there). Addresses and ports come from the mission config's
+`drone_info` and `app_info` (see the root README).
 
-The steps below document how to set up your environment to work with this repo and perform local testing
+## Testing
 
-### Required Software:
+- `tests/networking_test.py`: checks that the drones in `drones_in_mission` reach each other and
+  that drone 1's commands get acked. Run it on every drone, followers first:
+  `uv run tests/networking_test.py -i 2`, ..., then `-i 1`. For a local test, give each drone a
+  `127.0.0.N` address in `drone_info`.
+- `tests/app_coms_test.py`: plays the app against the drones.
+- `uv run -m interdrone_communication.main -i N`: a minimal heartbeat exchange.
+- `range_test.py`, `network_speed_test.py`, `compile_range_test_data.py`: field tools for mesh
+  range and throughput.
 
-- **uv** 0.9.5
-- Git
+## Mesh setup
 
-### How to set up environment with git and uv:
+`batman-mesh-setup.sh` (run by `batman-net.service`) sets up the BATMAN mesh on a Pi.
+`wsl-batman-setup.sh` joins a Windows machine to the mesh through WSL2; `vm-batman-setup.sh` is
+the older VM equivalent.
 
-1. Clone the repo <code>git clone https://github.com/MissouriMRR/IARC-10.git</code>
-2. cd into, <code>cd Interdrone-Communication</code>
-3. Run <code>uv python install 3.12</code>
-4. Run <code>uv sync</code>
+## Additional Information
 
-## How to perform tests with the code:
-
-1. Edit **config.json** to match your desired settings. If you wish to perform the test on your local network use 127.0.0.\* network and use the provided ports. If you wish to perform it over an external network, update the IP in config to match your computers ip.
-2. After the config file is set up, simply run <code>uv run main.py #</code> (with number corresponding to which drone you are). This will start the server and client.
-
-Tip:
-Use the split terminal button in VScode to run multiple servers and clients at the same time.
+For additional information please visit the MRRDocs Website:
+https://missourimrr.github.io/interdrone/
