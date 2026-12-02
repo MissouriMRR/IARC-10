@@ -1,7 +1,6 @@
 class cell:
     #variables
     __mine:bool = False
-    __neighborMine = False
     __nextInPath:cell = None
     __neighbors:list[cell] = None
     __y:int = None
@@ -13,7 +12,7 @@ class cell:
         self.__x = x
 
     def impassible(self) -> bool:
-        return not (self.__mine or self.__neighborMine)
+        return not (self.__mine)
     
     def addNeighbor(self, neighbor) -> None:
         if (self.__neighbors is None):
@@ -26,12 +25,12 @@ class cell:
 
     def addMine(self) -> None:
         self.__mine = True
-        for neighbor in self.__neighbors:
-            neighbor.setNeighborMine()
 
     def setNext(self, other:cell) -> None:
         self.__nextInPath = other
 
+    def getNeighbors(self):
+        return self.__neighbors
 
     def __str__(self):
         if self.__mine:
@@ -43,13 +42,13 @@ class cell:
             switch = (next.__x-self.__x)*2 + (next.__y-self.__y)
             match switch:
                 case 1:
-                    return '▼'
+                    return 'N'
                 case -1:
-                    return '▲'
+                    return 'S'
                 case 2:
-                    return '►'
+                    return 'E'
                 case -2:
-                    return '◄'
+                    return 'W'
         return ' '
     
 
