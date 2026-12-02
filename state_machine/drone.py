@@ -155,9 +155,7 @@ class Drone:
         Get the Dronekit Vehicle object owned by this Drone object.
     """
 
-    def __init__(
-        self, address: str = "", baud: int | None = None, id: int = 0
-    ) -> None:
+    def __init__(self, address: str = "", baud: int | None = None, id: int = 0) -> None:
         """
         Initialize a new Drone object, but do not connect to a drone.
 
@@ -379,9 +377,9 @@ class Drone:
 
     def remove_arming_check(self) -> None:
         """
-        For use with airsim.
+        For use with airsim. Skips every arming check
         """
-        self.vehicle.parameters["ARMING_CHECK"] = 0
+        self.vehicle.parameters["ARMING_SKIPCHK"] = -1
 
     async def arm(self) -> None:
         """
@@ -662,11 +660,19 @@ class Drone:
         # version only compared the right and top edges, so a drone near the left or
         # bottom edge flew across the field to leave it.
         _dist, (target_x, target_y) = min(
-            (x, (0.0, y)), (w - x, (w, y)), (y, (x, 0.0)), (h - y, (x, h)),
+            (x, (0.0, y)),
+            (w - x, (w, y)),
+            (y, (x, 0.0)),
+            (h - y, (x, h)),
             key=lambda edge: edge[0],
         )
         target_lat, target_lon = planner.local_to_latlon(target_x, target_y)
-        self.commandPoint(target_lat, target_lon, MISSION_ALTITUDE_M, groundspeed=LEG_GROUNDSPEED_M_S)
+        self.commandPoint(
+            target_lat, target_lon, MISSION_ALTITUDE_M, groundspeed=LEG_GROUNDSPEED_M_S
+        )
         target = (target_lat, target_lon)
-        while segment_distance(self.currentPosition(), self.currentPosition(), target, target) > LEG_TOLERANCE_M:
+        while (
+            segment_distance(self.currentPosition(), self.currentPosition(), target, target)
+            > LEG_TOLERANCE_M
+        ):
             await asyncio.sleep(0.5)
