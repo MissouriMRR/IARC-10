@@ -16,7 +16,7 @@ SPEED_TEST_PAYLOAD_KB: int = 16
 
 
 # Plan for network test updates: Filter logs based on self id and target
-# uv run -m interdrone_communication.network_speed_test -i 1
+# uv run -m interdrone_communication.Tests.network_speed_test -i 1
 async def main():
     # Load config. Self ID comes from -i/--id, falling back to self_id in the mission config
     flight_settings = FlightSettings.from_mission_config()

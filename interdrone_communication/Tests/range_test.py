@@ -68,7 +68,7 @@ def parse_batman_location(value: str) -> int:
 
 
 # Sample Run Command:
-# uv run range_test.py -i 1 -perf true -t 2 3 4 -b 2
+# uv run -m interdrone_communication.Tests.range_test -i 1 -perf true -t 2 3 4 -b 2
 async def main():
     parser = FlightSettings.add_flight_arguments(argparse.ArgumentParser())
     parser.add_argument(

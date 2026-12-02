@@ -17,8 +17,9 @@ the root environment (`uv sync` there). Addresses and ports come from the missio
   `127.0.0.N` address in `drone_info`.
 - `tests/app_coms_test.py`: plays the app against the drones.
 - `uv run -m interdrone_communication.main -i N`: a minimal heartbeat exchange.
-- `range_test.py`, `network_speed_test.py`, `compile_range_test_data.py`: field tools for mesh
-  range and throughput.
+- `Tests/range_test.py`, `Tests/network_speed_test.py`, `Tests/compile_range_test_data.py`: field
+  tools for mesh range and throughput. Run them as modules from the repo root, e.g.
+  `uv run -m interdrone_communication.Tests.range_test -i 1 ...`.
 
 ## Mesh setup
 
