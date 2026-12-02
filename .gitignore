@@ -230,3 +230,7 @@ vision/metadata/
 # AI
 .claude/*
 AGENTS.md
+state_machine/flow.md
+
+# Old Simulation-2026 clone (replaced by the MRRSim executable)
+simulation/
