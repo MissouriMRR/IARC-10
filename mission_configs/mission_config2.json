@@ -22,7 +22,9 @@
   ],
   "app_info": {
     "ip": "127.0.0.8",
-    "port": "1234"
+    "port": "1234",
+    "latitude": 0.0,
+    "longitude": 0.0
   },
   "speed_test_kb_data_size": 16,
   "range_test_toggle": false,
@@ -37,5 +39,6 @@
     "lon": -95.941831
   },
   "max_flight_height": 10,
-  "mission_type": "Automatic"
+  "mission_type": "Automatic",
+  "flight_directive": "RealTimeGen"
 }

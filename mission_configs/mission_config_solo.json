@@ -17,7 +17,9 @@
   "drone_info": [{ "id": 1, "IP": "127.0.0.1", "port": 5001 }],
   "app_info": {
     "ip": "127.0.0.8",
-    "port": "1234"
+    "port": "1234",
+    "latitude": 0.0,
+    "longitude": 0.0
   },
   "speed_test_kb_data_size": 16,
   "range_test_toggle": false,
@@ -32,5 +34,6 @@
     "lon": -95.941831
   },
   "max_flight_height": 10,
-  "mission_type": "Prompted"
+  "mission_type": "Prompted",
+  "flight_directive": "RealTimeGen"
 }
