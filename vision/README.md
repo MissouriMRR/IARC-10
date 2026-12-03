@@ -20,7 +20,7 @@ Takeoff picks the camera: `MrrsimCamera` for `-a` runs, otherwise `RPICamera`.
 
 ```bash
 sudo apt update
-sudo apt install python3-picamera2 python3-libcamera python3-apriltag cmake python3-dev
+sudo apt install python3-picamera2 python3-libcamera cmake python3-dev
 ```
 
 ## 2. Install uv
@@ -96,7 +96,6 @@ cat .venv/pyvenv.cfg | grep system-site
 
 ```bash
 uv pip install -e .
-uv pip install apriltags
 ```
 
 > **Note:** do not run `uv sync` — it recreates the venv without `--system-site-packages`.
