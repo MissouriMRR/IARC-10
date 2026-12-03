@@ -1569,6 +1569,10 @@ class Interdrone:
                                     )
                                 else:
                                     await self.send_mission_ack()
+                            elif self.cmd_msg != CMD_MSG.MISSION:
+                                logging.warning(
+                                    "START_MISSION ignored: cmd_msg is %s, not ARM", self.cmd_msg
+                                )
                         case MessageType.START_MISSION_ACK:
                             state = self.get_drone_state_from_id(message.sender_id)
 

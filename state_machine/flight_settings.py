@@ -10,7 +10,6 @@ from typing import Final
 from state_machine import mission_config
 from state_machine.mission_config import MissionConfig, SimModeConfig
 
-
 DEFAULT_RUN_TITLE: Final[str] = "IARC Test Flight"
 DEFAULT_RUN_DESCRIPTION: Final[str] = "Test flight for IARC 2026"
 DEFAULT_CONFIG_PATH: Final[str] = "mission_config.json"
@@ -190,7 +189,7 @@ class FlightSettings:
         sim_mode: SimMode = SimMode.REAL,
         mission_data_path: str = "flight/data/golf_data.json",
         flight_directive: FlightDirective = FlightDirective.REAL_TIME_GEN,
-        flight_path: dict[str, list[dict[str, float]]] | None = None
+        flight_path: dict[str, list[dict[str, float]]] | None = None,
     ) -> None:
         """
         Default Constructor for flight settings
@@ -377,7 +376,7 @@ class FlightSettings:
                 raise ValueError(
                     f"flight_directive RealTimeGen needs the pathfinding planner modules"
                     f" {missing}, which don't exist (see TECHNICAL_DEBT.md)."
-                    ' Use "Pathed" with a flight_path for now.'
+                    ' Use "Pathed" with a flight_path for now. If you believe RealTimeGen is ready to fly disable this check in flight_settings.py'
                 )
 
         # Optional: only Pathed missions fly a flight_path.
@@ -445,7 +444,7 @@ class FlightSettings:
     def flight_path(self) -> dict[str, list[dict[str, float]]] | None:
         """
         Returns the mission type
-        
+
         Returns
         -------
         flight_path : dict[str, list[dict[str, float]]]
@@ -619,8 +618,11 @@ class FlightSettings:
     @property
     def side_drones(self) -> list[int]:
         """This drone's side: itself and its side-mate, ascending."""
-        return next(side for side in mission_sides(len(self.__drones_in_mission))
-                    if self.__current_drone_ID in side)
+        return next(
+            side
+            for side in mission_sides(len(self.__drones_in_mission))
+            if self.__current_drone_ID in side
+        )
 
     @property
     def partner_side_drones(self) -> list[int]:
