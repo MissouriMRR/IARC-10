@@ -144,8 +144,9 @@ log-on-miss done once in the loop; then split the file along those seams.
   `world_coords`).
 - `vision/common/__init__.py` re-exports `Attitude`, `BoundingBox`, `CameraInfo` and `Coordinate`,
   which nothing uses.
-- `vision/models/2-16-2026/v11s_2-16.rpk` (the sim model built for the IMX500) isn't referenced by
-  any config.
+- The Pi and the sim run different models (`vision/models/pi_imx500/mine_detector.rpk` vs
+  `vision/models/sim_yolo/mine_v11s_2026-02-16.pt`), so sim detection results don't reflect the
+  Pi's model.
 
 ## 5. Configuration
 

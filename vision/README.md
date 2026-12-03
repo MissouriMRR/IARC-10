@@ -5,11 +5,11 @@
 | Path | What it is |
 | --- | --- |
 | `Cameras/baseCamera.py` | Camera interface, plus pixel → ground (lat, lon) projection using the camera's FOV, mount offset and mount rotation. |
-| `Cameras/RPICamera/` | The Pi's IMX500 camera: on-sensor inference with `models/best_imx_model/network.rpk`. Config: `config.json`. |
-| `Cameras/MrrsimCamera/` | The MRRSim camera (`-a` runs): frames streamed from the sim, YOLO on the host with `models/2-16-2026/v11s_2-16.pt` (needs `uv run --extra vision`). Config: `airsim_config.json`. |
+| `Cameras/RPICamera/` | The Pi's IMX500 camera: on-sensor inference with `models/pi_imx500/mine_detector.rpk`. Config: `config.json`. |
+| `Cameras/MrrsimCamera/` | The MRRSim camera (`-a` runs): frames streamed from the sim, YOLO on the host with `models/sim_yolo/mine_v11s_2026-02-16.pt` (needs `uv run --extra vision`). Config: `airsim_config.json`. |
 | `common/` | Shared types (`Detection`, `Image`, ...), `drone_coordinates.py` (the projection math), `mine_voting.py` (the multi-frame vote). |
 | `BIGVISIONCLASS.py` | `Vision.scan()`: burst capture + vote + geolocation. Not wired into the flight states yet (they do single-shot detection). |
-| `models/` | `best_imx_model/` (Pi), `2-16-2026/v11s_2-16.pt` (sim) and `v11s_2-16.rpk` (the same model built for the IMX500, not used by any config yet). |
+| `models/` | `pi_imx500/` (Pi: `mine_detector.rpk` + `labels.txt`) and `sim_yolo/` (sim: `mine_v11s_2026-02-16.pt`). The two are different models. |
 | `tests/` | Bench and hardware scripts, plus the off-Pi tests (see the end of this file). |
 
 Takeoff picks the camera: `MrrsimCamera` for `-a` runs, otherwise `RPICamera`.
@@ -103,7 +103,7 @@ uv pip install apriltags
 
 ## 8. Setup Camera Model
 
-The Pi's model is committed ready to use: `models/best_imx_model/network.rpk`
+The Pi's model is committed ready to use: `models/pi_imx500/mine_detector.rpk`
 (`modelPath` in `config.json`). To deploy a new model, package the IMX export
 from your training run (the export artifacts are not kept in the repo) and point
 `modelPath` at the result:
@@ -155,7 +155,7 @@ onto the frame, or boxes come out stretched.
 raw box:
 
 - `"xy"` — `[x1, y1, x2, y2]`. Ultralytics YOLO exported with `format="imx"`,
-  which is what `models/best_imx_model` is. This is the default.
+  which is what `models/pi_imx500` is. This is the default.
 - `"yx"` — `[y1, x1, y2, x2]`. TensorFlow SSD models; picamera2's own default.
 
 If this is wrong, detection still works but every box is **mirrored across the

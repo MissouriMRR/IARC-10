@@ -1,6 +1,6 @@
 {
-  "modelPath": "models/best_imx_model/network.rpk",
-  "labelsPath": "models/best_imx_model/labels.txt",
+  "modelPath": "models/pi_imx500/mine_detector.rpk",
+  "labelsPath": "models/pi_imx500/labels.txt",
   "bboxOrder": "xy",
   "shutterSpeed": 3000,
   "confThreshold": 0.65,
