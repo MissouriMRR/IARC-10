@@ -33,9 +33,13 @@ STALL_EPSILON_M: float = 0.05
 # a slow drift around it; waiting for it to converge further never terminates.
 STALL_TIMEOUT_S: float = 5.0
 
-# Absolute ceiling on one leg, regardless of what the distance is doing; anything
-# past this is not a leg that is going to finish.
+# Ceiling on one leg, regardless of what the distance is doing; anything past it
+# is not a leg that is going to finish. This is the floor: when a groundspeed is
+# given, long legs get LEG_TIMEOUT_SPEED_FACTOR times their nominal flight time
+# plus LEG_TIMEOUT_MARGIN_S, so a drone still closing in isn't aborted mid-leg.
 LEG_TIMEOUT_S: float = 60.0
+LEG_TIMEOUT_SPEED_FACTOR: float = 2.0
+LEG_TIMEOUT_MARGIN_S: float = 30.0
 
 
 class FlightInterrupted(RuntimeError):
@@ -140,6 +144,15 @@ async def move_to(
 
     started: float = time.monotonic()
 
+    leg_timeout: float = LEG_TIMEOUT_S
+    if groundspeed:
+        start: dronekit.LocationGlobalRelative = drone.location.global_relative_frame
+        leg_distance: float = horizontal_distance(start.lat, start.lon, latitude, longitude)
+        leg_timeout = max(
+            LEG_TIMEOUT_S,
+            LEG_TIMEOUT_SPEED_FACTOR * leg_distance / groundspeed + LEG_TIMEOUT_MARGIN_S,
+        )
+
     # Closest we have ever been on this leg, and when we last beat it. Measuring
     # against the best rather than the previous sample means the drift that
     # follows a settle doesn't keep looking like fresh progress.
@@ -226,9 +239,9 @@ async def move_to(
                     f" {altitude_tolerance:.2f}m) and did not resume after re-commanding"
                 )
 
-        if now - started >= LEG_TIMEOUT_S:
+        if now - started >= leg_timeout:
             raise LegStalled(
-                f"leg exceeded {LEG_TIMEOUT_S:.0f}s, still {total_distance:.2f}m"
+                f"leg exceeded {leg_timeout:.0f}s, still {total_distance:.2f}m"
                 f" from the waypoint and {altitude_error:.2f}m off its altitude"
                 f" (closest approach {best_distance:.2f}m)"
             )
