@@ -41,7 +41,7 @@ async def run(self: Recall) -> State:
         update_flight_settings(self.flight_settings)
         logging.info("Recall state running")
 
-        await self.drone.recall()
+        await self.drone.recall(self.flight_settings.mission_altitude_m)
 
         return Land(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:

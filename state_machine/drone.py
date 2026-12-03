@@ -30,11 +30,6 @@ WAIT_FOR_USER_INPUT: bool = os.environ.get("WAIT_FOR_USER_INPUT", "0") not in (
     "",
 )
 
-# Mapping-mission altitude. Paired with the FOV in vision/config.json for photo
-# footprint size, and used as the geolocation fallback when the rangefinder is
-# stale, so it must match the altitude actually commanded.
-MISSION_ALTITUDE_M: float = 2.0
-
 # Groundspeed for every waypoint leg (gotoWaypoint, recall, return_to_launch).
 LEG_GROUNDSPEED_M_S: float = 2.0
 
@@ -120,13 +115,13 @@ class Drone:
         Arm in GUIDED mode.
     takeoff(takeoff_alt, margin=1.5)
         Climb vertically to takeoff_alt meters.
-    gotoWaypoint(altitude_m=MISSION_ALTITUDE_M)
+    gotoWaypoint(altitude_m)
         Fly to the head of the waypoint queue and return that waypoint.
     commandPoint(lat, long, altitude, groundspeed=None, force=False)
         Command a target location without waiting to arrive.
-    recall()
+    recall(altitude_m)
         Fly to the nearest field edge.
-    return_to_launch()
+    return_to_launch(altitude_m)
         Fly home at mission altitude, then land in LAND mode.
     close()
         Close the DroneKit Vehicle.
@@ -289,8 +284,8 @@ class Drone:
             await asyncio.sleep(0.5)
         logging.info("Reached target altitude (%f m).", takeoff_alt)
 
-    async def return_to_launch(self) -> None:
-        """Fly back above home at MISSION_ALTITUDE_M, then land there in LAND mode. Used by Land.
+    async def return_to_launch(self, altitude_m: float) -> None:
+        """Fly back above home at altitude_m (the mission altitude), then land there in LAND mode. Used by Land.
 
         No climb first: the leg home is flown at mission altitude and leg speed,
         like any other waypoint leg. If the home location can't be read, lands
@@ -306,13 +301,13 @@ class Drone:
             logging.warning("Home location unknown -- landing in place")
             flight_log.event("rtl_no_home")
         else:
-            logging.info("Moving to home lat/lon at %.1f m...", MISSION_ALTITUDE_M)
+            logging.info("Moving to home lat/lon at %.1f m...", altitude_m)
             flight_log.event("rtl_start", home=(home.lat, home.lon), frm=self.currentPosition())
             await move_to(
                 self.vehicle,
                 home.lat,
                 home.lon,
-                MISSION_ALTITUDE_M,
+                altitude_m,
                 groundspeed=LEG_GROUNDSPEED_M_S,
                 tolerance=LEG_TOLERANCE_M,
                 max_tolerance=LEG_MAX_TOLERANCE_M,
@@ -435,7 +430,7 @@ class Drone:
             return
         self.vehicle.simple_goto(dronekit.LocationGlobalRelative(lat, long, altitude))
 
-    async def gotoWaypoint(self, altitude_m: float = MISSION_ALTITUDE_M):
+    async def gotoWaypoint(self, altitude_m: float):
         """Fly to the next waypoint."""
         curWaypoint = self.waypoints[0]
         target = (curWaypoint.lat, curWaypoint.long)
@@ -478,8 +473,8 @@ class Drone:
                 break
         return curWaypoint
 
-    async def recall(self) -> None:
-        """Fly to the nearest field edge at MISSION_ALTITUDE_M, before Land returns home.
+    async def recall(self, altitude_m: float) -> None:
+        """Fly to the nearest field edge at altitude_m (the mission altitude), before Land returns home.
 
         No-op if this drone has no planner."""
         planner = self.planner
@@ -498,7 +493,7 @@ class Drone:
         )
         target_lat, target_lon = planner.local_to_latlon(target_x, target_y)
         self.commandPoint(
-            target_lat, target_lon, MISSION_ALTITUDE_M, groundspeed=LEG_GROUNDSPEED_M_S
+            target_lat, target_lon, altitude_m, groundspeed=LEG_GROUNDSPEED_M_S
         )
         target = (target_lat, target_lon)
         while (

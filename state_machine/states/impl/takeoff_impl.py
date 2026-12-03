@@ -11,7 +11,6 @@ from state_machine.state_tracker import (
 )
 from state_machine.states.land import Land
 from state_machine.states.state import State
-from state_machine.drone import MISSION_ALTITUDE_M
 from state_machine.states.takeoff import Takeoff
 from state_machine.interdrone import CMD_MSG, get_input_or
 from state_machine.states.calc_scan_path import CalcScanPath
@@ -122,7 +121,7 @@ async def run(self: Takeoff) -> State:
                         await asyncio.sleep(0.1)
                 else:
                     await self.interdrone.send_start_mission(tuple([1]))
-                await self.drone.takeoff(MISSION_ALTITUDE_M)
+                await self.drone.takeoff(self.flight_settings.mission_altitude_m)
                 self.drone.startTime = monotonic()
                 # Stream our measured position to peers (POSITION_REPORT) until Land.
                 peers = tuple(self.flight_settings.other_drones_in_mission)
@@ -149,11 +148,11 @@ async def run(self: Takeoff) -> State:
                     await self.interdrone.send_takeoff_ack()
                 # CMD_MSG.TAKEOFF is a standalone "just take off and land"
                 # command -- not the mapping mission (also
-                # MISSION_ALTITUDE_M, but for a different reason) --
-                # MISSION_ALTITUDE_M chosen here too since
+                # mission altitude, but for a different reason) --
+                # mission altitude chosen here too since
                 # there's no competition rule tying this command to a
                 # specific altitude.
-                await self.drone.takeoff(MISSION_ALTITUDE_M)
+                await self.drone.takeoff(self.flight_settings.mission_altitude_m)
                 await asyncio.sleep(5)
 
                 return Land(self.drone, self.flight_settings, self.interdrone)
@@ -180,12 +179,14 @@ def configureField(state: Takeoff) -> None:
     while they're missing; keep its PLANNER_MODULES in sync with these imports.
     """
     # Local import: calc_scan_path_impl's footprint constants are the planner's too.
-    from state_machine.states.impl.calc_scan_path_impl import OVERLAP, SHAPE_SIZE_FT
+    from state_machine.states.impl.calc_scan_path_impl import OVERLAP, shape_size_ft
     # Local import: these modules don't exist yet (see above), so importing them at module
     # level would break every run.py start, not just RealTimeGen missions.
     from flight.pathfinding.mission_planner import make_planner
     from flight.pathfinding.side_agent import SideAgent
 
-    state.drone.planner = make_planner(state.flight_settings, SHAPE_SIZE_FT, OVERLAP)
+    state.drone.planner = make_planner(
+        state.flight_settings, shape_size_ft(state.flight_settings.mission_altitude_m), OVERLAP
+    )
     state.drone.side = SideAgent(state.drone.planner, state.drone, state.flight_settings,
                                  state.interdrone)

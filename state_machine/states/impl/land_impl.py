@@ -30,7 +30,7 @@ async def run(self: Land) -> None:
             self.drone.position_stream.cancel()
             self.drone.position_stream = None
 
-        await self.drone.return_to_launch()
+        await self.drone.return_to_launch(self.flight_settings.mission_altitude_m)
 
         logging.info("Land state complete.")
         return

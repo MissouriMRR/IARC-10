@@ -7,7 +7,6 @@ import math
 
 import flight.flight_log as flight_log
 from flight.waypoint import Waypoint
-from state_machine.drone import MISSION_ALTITUDE_M
 from state_machine.state_tracker import (
     update_drone,
     update_flight_settings,
@@ -20,7 +19,7 @@ from state_machine.states.scan import Scan
 from state_machine.states.state import State
 
 # Same file Takeoff.run() loads the real camera from (RPICamera's own
-# config, not the AirSim one -- SHAPE_SIZE_FT is a waypoint-SPACING
+# config, not the AirSim one -- shape_size_ft is a waypoint-SPACING
 # planning estimate, and AirSim missions still fly the same real-world
 # camera/lens the field deployment does).
 VISION_CONFIG_PATH = "./vision/config.json"
@@ -66,12 +65,17 @@ def _camera_footprint_ft(altitude_m: float, config_path: str) -> tuple[float, fl
 
 
 # Camera footprint for one photo/check, in feet -- see _camera_footprint_ft's
-# own docstring. Computed against MISSION_ALTITUDE_M=2.0m and the current
+# own docstring. At mission_altitude_m=2.0m and the current
 # vision/config.json (hFovDeg=66.0, vFovDeg=52.3): (8.52, 6.44) ft --
 # larger than the old (6.0, 4.0) hardcoded placeholder, not smaller: that
 # placeholder was never actually derived from any altitude, real or
 # assumed, so there's no size relationship to read into the change.
-SHAPE_SIZE_FT = _camera_footprint_ft(MISSION_ALTITUDE_M, VISION_CONFIG_PATH)
+def shape_size_ft(altitude_m: float) -> tuple[float, float]:
+    """Camera footprint (along_ft, across_ft) for one photo at altitude_m, the
+    mission altitude, from VISION_CONFIG_PATH."""
+    return _camera_footprint_ft(altitude_m, VISION_CONFIG_PATH)
+
+
 OVERLAP = 0.1
 
 # How long an idle drone waits before polling again.

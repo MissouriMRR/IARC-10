@@ -73,6 +73,10 @@ class MissionConfig(TypedDict):
         (determines whether ARM and Start Mission is a terminal thing (Prompted) or a phone voice command thing (Automatic))
     max_flight_height : float
         Maximum flight altitude in metres.
+    mission_altitude_m : float
+        Altitude in metres for takeoff, every waypoint leg and the leg home. Paired with
+        the FOV in vision/config.json for photo footprint size, and the geolocation
+        fallback when the rangefinder is stale.
     flight_directive : str
         The type of flight that the drones should follow, either "Pathed" or "RealTimeGen"
         (Pathed: flies a path defined in flight path; RealTimeGen: flies a path that the drones generate through the mission)
@@ -97,6 +101,7 @@ class MissionConfig(TypedDict):
     start_coord: dict[str, float]
     mission_type: str
     max_flight_height: float
+    mission_altitude_m: float
     flight_directive: str
     flight_path: NotRequired[dict[str, list[dict[str, float]]]]
 

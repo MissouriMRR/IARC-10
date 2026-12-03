@@ -184,6 +184,7 @@ class FlightSettings:
         gps_lon_offset: float = 0.0,
         mission_corners: list[dict[str, float]] | None = None,
         max_height: float = 10,
+        mission_altitude_m: float = 2.0,
         start_coord: dict = {},
         mission_type: str = "",
         sim_mode: SimMode = SimMode.REAL,
@@ -222,6 +223,7 @@ class FlightSettings:
         self.__drone_info: list[mission_config.DroneInfo] = list(drone_info)
         self.__mission_field_corners: list[dict[str, float]] = mission_corners or []
         self.__max_flight_height: float = max_height
+        self.__mission_altitude_m: float = mission_altitude_m
         self.__start_coord: dict = start_coord
         self.__sim_mode: SimMode = sim_mode
         self.__mission_data_path: str = mission_data_path
@@ -383,6 +385,13 @@ class FlightSettings:
         if flight_directive is FlightDirective.PATHED:
             _check_flight_path(flight_path, config["drones_in_mission"])
 
+        mission_altitude_m = config["mission_altitude_m"]
+        if not 0 < mission_altitude_m <= config["max_flight_height"]:
+            raise ValueError(
+                f"mission_altitude_m must be above 0 and at most max_flight_height"
+                f" ({config['max_flight_height']}), not {mission_altitude_m!r}"
+            )
+
         config_settings: FlightSettings = FlightSettings(
             simple_takeoff=config["simple_takeoff"],
             app_opperable=config["app_opperable"],
@@ -397,6 +406,7 @@ class FlightSettings:
             app_longitude=config["app_info"]["longitude"],
             mission_corners=config["mission_field_corners"],
             max_height=config["max_flight_height"],
+            mission_altitude_m=mission_altitude_m,
             start_coord=config["start_coord"],
             mission_type=config["mission_type"],
             sim_mode=sim_mode,
@@ -833,6 +843,11 @@ class FlightSettings:
             New
         """
         self.__max_flight_height = max_height
+
+    @property
+    def mission_altitude_m(self) -> float:
+        """Altitude in metres for takeoff, every waypoint leg and the leg home."""
+        return self.__mission_altitude_m
 
     @property
     def sim_mode(self) -> SimMode:

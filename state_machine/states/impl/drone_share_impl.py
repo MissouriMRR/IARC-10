@@ -5,7 +5,6 @@ import logging
 import math
 
 import flight.flight_log as flight_log
-from state_machine.drone import MISSION_ALTITUDE_M
 from state_machine.state_tracker import (
     update_drone,
     update_flight_settings,
@@ -17,7 +16,7 @@ from state_machine.states.state import State
 from vision.common.drone_coordinates import DronePose
 
 
-async def _check_photo_latlon(drone) -> tuple[float, float] | None:
+async def _check_photo_latlon(drone, fallback_altitude_m: float) -> tuple[float, float] | None:
     """"The actual check": runs mine detection and reports the highest-
     confidence find's (lat, lon), or None if nothing was found. Returns
     lat/lon, which is what the planner interface takes.
@@ -65,9 +64,9 @@ async def _check_photo_latlon(drone) -> tuple[float, float] | None:
             "drone %d: no fresh rangefinder3 reading -- falling back to %.1fm for"
             " mine-detection geolocation",
             drone.id,
-            MISSION_ALTITUDE_M,
+            fallback_altitude_m,
         )
-        altitude_agl_m = MISSION_ALTITUDE_M
+        altitude_agl_m = fallback_altitude_m
     drone_pose = DronePose(
         lat=location.lat,
         lon=location.lon,
@@ -116,7 +115,9 @@ async def run(self: DroneShare) -> State:
         waypoint = self.drone.last_reached_waypoint
         if waypoint is not None:
             corners = self.drone.last_photo_corners_latlon
-            mine_latlon = await _check_photo_latlon(self.drone) if corners is not None else None
+            mine_latlon = await _check_photo_latlon(
+                self.drone, self.flight_settings.mission_altitude_m
+            ) if corners is not None else None
             mines = [mine_latlon] if mine_latlon is not None else []
             if mines:
                 flight_log.event("mine_found", waypoint=flight_log.waypoint_brief(waypoint))

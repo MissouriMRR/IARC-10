@@ -9,7 +9,6 @@ from flight.utils.goto import move_to
 from state_machine.drone import (
     LEG_GROUNDSPEED_M_S,
     LEG_TOLERANCE_M,
-    MISSION_ALTITUDE_M,
 )
 from state_machine.state_tracker import (
     update_drone,
@@ -25,7 +24,7 @@ from vision.common.drone_coordinates import DronePose
 
 # How far to climb between capture attempts when the camera's TRUE footprint
 # (from its real FOV/mount geometry, not the fixed-size rectangle
-# calc_scan_path_impl.SHAPE_SIZE_FT assumed when queuing this waypoint)
+# calc_scan_path_impl.shape_size_ft assumed when queuing this waypoint)
 # doesn't fully cover the cell this waypoint was sent to check -- a higher
 # camera sees a wider footprint on the ground.
 CAMERA_CLIMB_STEP_M: float = 0.5
@@ -48,7 +47,7 @@ async def _capture_and_mark_seen(self: Scan, planner, waypoint) -> None:
     ground footprint from the camera's real FOV/mount geometry (BaseCamera.
     get_image_corner_coordinates), and records it as coverage on the planner --
     instead of the fixed-size-rectangle assumption calc_scan_path_impl used
-    to space out waypoints in the first place (SHAPE_SIZE_FT), which is only
+    to space out waypoints in the first place (shape_size_ft), which is only
     ever a planning estimate, not what the camera actually saw.
 
     If that TRUE footprint doesn't fully cover the cell this waypoint was
@@ -59,7 +58,7 @@ async def _capture_and_mark_seen(self: Scan, planner, waypoint) -> None:
     Altitude for the footprint math comes exclusively from
     self.drone.rangefinder_altitude_agl_m -- the only real AGL source
     available (GPS/relative-frame altitude is not AGL: it drifts with
-    terrain and takeoff-point error) -- falling back to MISSION_ALTITUDE_M, with
+    terrain and takeoff-point error) -- falling back to flight_settings.mission_altitude_m, with
     a logged warning, if no rangefinder3 reading has arrived yet. That
     fallback altitude is ONLY ever used for this footprint math, never for
     flight control.
@@ -91,9 +90,9 @@ async def _capture_and_mark_seen(self: Scan, planner, waypoint) -> None:
                 "drone %d: no fresh rangefinder3 reading -- falling back to %.1fm for"
                 " this photo's footprint math",
                 self.drone.id,
-                MISSION_ALTITUDE_M,
+                self.flight_settings.mission_altitude_m,
             )
-            altitude_agl_m = MISSION_ALTITUDE_M
+            altitude_agl_m = self.flight_settings.mission_altitude_m
 
         drone_pose = DronePose(
             lat=location.lat,
@@ -244,7 +243,7 @@ async def run(self: Scan) -> State:
             await asyncio.sleep(0)
             return CalcScanPath(self.drone, self.flight_settings, self.interdrone)
 
-        reached = await self.drone.gotoWaypoint(altitude_m=MISSION_ALTITUDE_M)
+        reached = await self.drone.gotoWaypoint(altitude_m=self.flight_settings.mission_altitude_m)
         self.drone.last_reached_waypoint = reached
         flight_log.event("scan_waypoint_reached", waypoint=flight_log.waypoint_brief(reached))
 

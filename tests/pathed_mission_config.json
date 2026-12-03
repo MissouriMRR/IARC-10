@@ -54,6 +54,7 @@
     "lon": -95.941831
   },
   "max_flight_height": 10,
+  "mission_altitude_m": 2.0,
   "mission_type": "Automatic",
   "flight_directive": "Pathed",
   "flight_path": {

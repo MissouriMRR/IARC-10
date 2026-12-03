@@ -5,7 +5,6 @@ import logging
 
 import flight.flight_log as flight_log
 from flight.waypoint import Waypoint
-from state_machine.drone import MISSION_ALTITUDE_M
 from state_machine.state_tracker import (
     update_drone,
     update_flight_settings,
@@ -41,7 +40,7 @@ async def run(self: PathedFlight) -> State:
     Implements the run method for the PathedFlight state.
 
     Flies this drone's route from the mission config's flight_path in order, at
-    MISSION_ALTITUDE_M, taking one photo at each waypoint, then lands. No planner and
+    flight_settings.mission_altitude_m, taking one photo at each waypoint, then lands. No planner and
     nothing shared with other drones. FlightSettings.from_mission_config has already
     checked that this drone has a route.
 
@@ -75,7 +74,7 @@ async def run(self: PathedFlight) -> State:
                 flight_log.event("pathed_time_exceeded", remaining=len(self.drone.waypoints))
                 break
 
-            reached = await self.drone.gotoWaypoint(altitude_m=MISSION_ALTITUDE_M)
+            reached = await self.drone.gotoWaypoint(altitude_m=self.flight_settings.mission_altitude_m)
             self.drone.last_reached_waypoint = reached
             _capture_photo(self, reached)
             update_drone(self.drone)
