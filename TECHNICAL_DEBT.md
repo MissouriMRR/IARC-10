@@ -133,7 +133,7 @@ log-on-miss done once in the loop; then split the file along those seams.
   through shared airspace (a common landing spot, crossing routes) needs separation designed in.
   EmergencyLand lands in place for this reason.
 - **Failsafe RTL uses the autopilot's home.** The Land state flies to `vehicle.home_location` at
-  `MISSION_ALTITUDE_M`. An ArduPilot failsafe RTL uses the autopilot's own home and `RTL_ALT`
+  `mission_altitude_m` (mission config). An ArduPilot failsafe RTL uses the autopilot's own home and `RTL_ALT`
   parameter, so check `RTL_ALT` on each drone.
 
 ## 4. Vision
