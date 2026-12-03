@@ -1,0 +1,184 @@
+"""Implements the behavior of the Takeoff state."""
+
+import asyncio
+import json
+import logging
+
+from state_machine.states.land import Land
+from state_machine.states.state import State
+from state_machine.states.takeoff import Takeoff
+from state_machine.interdrone import CMD_MSG, get_input_or
+from state_machine.states.calc_scan_path import CalcScanPath
+from state_machine.states.pathed_flight import PathedFlight
+from state_machine.flight_settings import FlightDirective, SimMode
+from time import monotonic
+
+# RPICamera and MrrsimCamera are imported inside the MISSION branch below, not
+# here: importing RPICamera at module level pulls in picamera2, which only
+# exists on a Pi with the camera stack installed. That would make run.py
+# unimportable on a dev laptop or on any sim node without a camera, even for
+# flights that never open one.
+
+# vision/config.json's own keys (hFovDeg, cameraOffsetM, modelPath, ...) --
+# see RPICamera.__init__/initialize_camera for what each is read for. Paths in
+# it are relative to the repo root, since that is the service WorkingDirectory.
+VISION_CONFIG_PATH = "./vision/config.json"
+AIRSIM_VISION_CONFIG_PATH = "./vision/airsim_config.json"
+
+async def run(self: Takeoff) -> State:
+    """
+    Implements the run method for the Takeoff state.
+
+    Waits for a TAKEOFF or MISSION command (from the app, or typed in Prompted mode),
+    takes off with the rest of the swarm, and hands over to the next state.
+
+    Returns
+    -------
+    State
+        Land after a TAKEOFF command (take off, then land). After a MISSION command,
+        the mission loop for the config's flight_directive: PathedFlight for Pathed
+        or CalcScanPath for RealTimeGen.
+
+    Raises
+    ------
+    asyncio.CancelledError
+        If the execution of the Takeoff state is canceled.
+    """
+    try:
+        logging.info("Takeoff state running")
+        action_type = ""
+        # Commands from the app arrive as cmd_msg, commands from the operator as
+        # typed lines. In prompted mode both are live at once, so the prompt has
+        # to be abandonable -- see get_input_or.
+        app_commands: tuple[CMD_MSG, ...] = (CMD_MSG.TAKEOFF, CMD_MSG.MISSION)
+
+        def commanded_by_app() -> bool:
+            return self.interdrone.get_cmd_msg() in app_commands
+
+        while True:
+            logging.debug("Takeoff waiting -- cmd msg: %s", self.interdrone.get_cmd_msg())
+            if self.flight_settings.mission_type == "Prompted":
+                typed: str | None = await get_input_or(
+                    "Enter action command (takeoff or mission): ", commanded_by_app
+                )
+                action_type = typed.strip() if typed is not None else ""
+                # Mirror a console command into cmd_msg so the rest of the swarm
+                # logic and the app's status view agree on what this drone is doing.
+                match action_type.lower():
+                    case "mission":
+                        self.interdrone.set_cmd_msg(CMD_MSG.MISSION)
+                    case "takeoff":
+                        self.interdrone.set_cmd_msg(CMD_MSG.TAKEOFF)
+            if self.interdrone.get_cmd_msg() == CMD_MSG.MISSION or action_type.lower() == "mission":
+                # The mission loop is picked here, on the ground, so a directive without
+                # one fails before takeoff. CalcScanPath starts the planner the first time
+                # it runs (planner.start_if_needed) -- no separate "initial" state.
+                match self.flight_settings.flight_directive:
+                    case FlightDirective.REAL_TIME_GEN:
+                        configureField(self)
+                        mission_state = CalcScanPath
+                    case FlightDirective.PATHED:
+                        mission_state = PathedFlight
+                    case directive:
+                        raise ValueError(f"No mission loop for flight directive {directive}")
+                # RPICamera.__init__ reads its config as a dict, not a path --
+                # parse the file first. initialize_camera() actually opens the
+                # camera/model (RPICamera.piCam is a class-level singleton, but
+                # scan_impl.py reads it off self.drone.camera, set here, so the
+                # camera survives even if something else touches the singleton).
+                if self.flight_settings.sim_mode is SimMode.AIRSIM:
+                    from vision.Cameras.MrrsimCamera.MrrsimCamera import MrrsimCamera
+
+                    with open(AIRSIM_VISION_CONFIG_PATH) as vision_config_file:
+                        vision_config = json.load(vision_config_file)
+                    camera = MrrsimCamera(vision_config)
+                    camera.initialize_camera()
+                else:
+                    from vision.Cameras.RPICamera.RPICamera import RPICamera
+
+                    with open(VISION_CONFIG_PATH) as vision_config_file:
+                        vision_config = json.load(vision_config_file)
+                    camera = RPICamera(vision_config)
+                    camera.initialize_camera()
+                self.drone.camera = camera
+                if self.drone.id == 1:
+
+                    await self.interdrone.send_start_mission(
+                        tuple(self.flight_settings.other_drones_in_mission)
+                    )
+
+                    while not await self.interdrone.all_mission_start():
+
+                        logging.info("Waiting for all drones to start the mission...")
+                        await asyncio.sleep(0.1)
+                else:
+                    await self.interdrone.send_start_mission(tuple([1]))
+                await self.drone.takeoff(self.flight_settings.mission_altitude_m)
+                self.drone.startTime = monotonic()
+                # Stream our measured position to peers (POSITION_REPORT) until Land.
+                peers = tuple(self.flight_settings.other_drones_in_mission)
+                if peers and self.drone.position_stream is None:
+                    self.drone.position_stream = asyncio.create_task(
+                        self.interdrone.stream_positions(peers)
+                    )
+                await asyncio.sleep(5)
+
+                return mission_state(self.drone, self.flight_settings, self.interdrone)
+
+            if self.interdrone.get_cmd_msg() == CMD_MSG.TAKEOFF or action_type.lower() == "takeoff":
+                if self.drone.id == 1:
+
+                    await self.interdrone.send_takeoff(
+                        tuple(self.flight_settings.other_drones_in_mission)
+                    )
+
+                    while not await self.interdrone.all_takeoff():
+                        logging.info("Waiting for all drones to takeoff...")
+                        await asyncio.sleep(0.1)
+
+                else:
+                    await self.interdrone.send_takeoff_ack()
+                # CMD_MSG.TAKEOFF is a standalone "just take off and land"
+                # command -- not the mapping mission (also
+                # mission altitude, but for a different reason) --
+                # mission altitude chosen here too since
+                # there's no competition rule tying this command to a
+                # specific altitude.
+                await self.drone.takeoff(self.flight_settings.mission_altitude_m)
+                await asyncio.sleep(5)
+
+                return Land(self.drone, self.flight_settings, self.interdrone)
+            await asyncio.sleep(0.5)
+        return Land(self.drone, self.flight_settings, self.interdrone)
+    except asyncio.CancelledError as ex:
+        logging.error("Takeoff state canceled")
+        raise ex
+    finally:
+        pass
+
+
+# Setting the run_callable attribute of the Takeoff class to the run function
+Takeoff.run_callable = run
+
+
+def configureField(state: Takeoff) -> None:
+    """
+    Builds this drone's copy of its side's planner (Drone.planner) and the agent that drives
+    it (Drone.side) from the mission config. Every drone gets both: a side's drones are equals.
+
+    The planner modules imported below were removed in the codebase purge and are being
+    rebuilt (see TECHNICAL_DEBT.md). FlightSettings.from_mission_config refuses RealTimeGen
+    while they're missing; keep its PLANNER_MODULES in sync with these imports.
+    """
+    # Local import: calc_scan_path_impl's footprint constants are the planner's too.
+    from state_machine.states.impl.calc_scan_path_impl import OVERLAP, shape_size_ft
+    # Local import: these modules don't exist yet (see above), so importing them at module
+    # level would break every run.py start, not just RealTimeGen missions.
+    from flight.pathfinding.mission_planner import make_planner
+    from flight.pathfinding.side_agent import SideAgent
+
+    state.drone.planner = make_planner(
+        state.flight_settings, shape_size_ft(state.flight_settings.mission_altitude_m), OVERLAP
+    )
+    state.drone.side = SideAgent(state.drone.planner, state.drone, state.flight_settings,
+                                 state.interdrone)
