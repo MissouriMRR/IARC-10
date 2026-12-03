@@ -1,13 +1,7 @@
 import io
 import time
 
-import numpy as np
 from PIL import Image as PILImage
-
-try:
-    from dt_apriltags import Detector
-except ImportError:  # mine detection works without the apriltag library
-    Detector = None
 
 from vision.common.detection import Detection
 from vision.common.image import Image
@@ -48,7 +42,6 @@ class MrrsimCamera(BaseCamera):
         # The camera's name in the Vehicles tab; "" takes the pictures of any camera.
         self.camera_name = self.config.get("mrrsimCameraName", "")
         self.model = None
-        self.apriltagDetector = None
 
         # Same per-frame/voted-average threshold split RPICamera uses -- see
         # RPICamera.__init__ for why voting needs a looser per-frame gate.
@@ -63,14 +56,6 @@ class MrrsimCamera(BaseCamera):
 
         self.receiver = CameraReceiver()
         self.model = YOLO(self.config["modelPath"])
-
-        if Detector is None:
-            print("WARNING: dt_apriltags not installed, apriltag detection disabled.")
-            self.apriltagDetector = None
-        else:
-            self.apriltagDetector = Detector(
-                families="tag36h11", nthreads=4, quad_decimate=2.0, refine_edges=1, debug=0
-            )
 
     def _next_frame(self):
         """The simulator's next picture (of this camera), or None if none comes in time."""
@@ -131,26 +116,3 @@ class MrrsimCamera(BaseCamera):
         dets.sort(key=lambda d: d.score, reverse=True)
         dets = dets[: self.config["maxDetections"]]
         return dets
-
-    def capture_and_detect_apriltags(self) -> list[Detection]:
-        if self.receiver is None:
-            print("Camera not initialized, call initialize_camera()")
-            return []
-        if self.apriltagDetector is None:
-            print("dt_apriltags not installed, cannot detect apriltags")
-            return []
-
-        image = self.capture_image(only_metadata=False)
-        if image is None or image.image is None:
-            return []
-
-        frame_size = image.image.size
-        gray_array = np.array(image.image.convert("L"), dtype=np.uint8)
-        apriltags = self.apriltagDetector.detect(gray_array)
-
-        detections = []
-        for tag in apriltags:
-            width = tag.corners[2][0] - tag.corners[0][0]
-            height = tag.corners[2][1] - tag.corners[0][1]
-            detections.append(Detection(1.0, (tag.center[0], tag.center[1], width, height), frame_size))
-        return detections

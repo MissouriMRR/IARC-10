@@ -8,7 +8,6 @@ from vision.common.mine import Mine
 # The vote lives in vision.common.mine_voting so it stays importable without
 # dronekit/picamera2 -- the tests and the offline tooling depend on that.
 from vision.common.mine_voting import analyze_frames, vote_on_frames  # noqa: F401
-from enum import Enum
 import os
 from datetime import datetime
 from PIL import ImageDraw
@@ -36,11 +35,6 @@ def great_circle(p_lon, p_lat, q_lon, q_lat):
 """
 Big boy vision class used by the pathfinding algorithm
 """
-
-
-class DetectionType(Enum):
-    MINE = 1
-    APRILTAG = 2
 
 
 class Vision:
@@ -147,7 +141,7 @@ class Vision:
         )
 
     # Whether or not to save images is defined in the config.json
-    def scan(self, targetDetectionType: DetectionType) -> list[Mine]:
+    def scan(self) -> list[Mine]:
         # self.drone is the dronekit Vehicle. Altitude is relative to home (≈ AGL on a
         # flat field), not MSL; dronekit's attitude is radians, DronePose wants degrees.
         location = self.drone.location.global_relative_frame
@@ -161,36 +155,31 @@ class Vision:
             roll=degrees(attitude.roll),
         )
 
-        if targetDetectionType == DetectionType.MINE:
-            if self.visionConfig.get("useVoting", True):
-                # Take a burst of frames and only keep detections that survive
-                # the vote. Inference runs on the IMX500 itself, so each extra
-                # frame costs one camera frame interval (~33 ms at 30 fps)
-                # rather than a full model run on the Pi.
-                frames = [
-                    self.camera.capture_and_detect_mines()
-                    for _ in range(self.visionConfig["scanFrames"])
-                ]
-                detections = vote_on_frames(
-                    frames,
-                    iou_threshold=self.visionConfig["voteIoU"],
-                    min_hits=self.visionConfig["minFrameHits"],
-                    min_average_score=self.visionConfig["minAverageConfidence"],
-                )
-            else:
-                # Single-shot scan: one frame, judged only by its own score.
-                # Cameras that gate at the looser voteThreshold can still hand
-                # back sub-confThreshold boxes, so re-apply the strict cutoff
-                # here -- with no average to defend, it is the only filter left.
-                detections = [
-                    detection
-                    for detection in self.camera.capture_and_detect_mines()
-                    if detection.score >= self.visionConfig["confThreshold"]
-                ]
+        if self.visionConfig.get("useVoting", True):
+            # Take a burst of frames and only keep detections that survive
+            # the vote. Inference runs on the IMX500 itself, so each extra
+            # frame costs one camera frame interval (~33 ms at 30 fps)
+            # rather than a full model run on the Pi.
+            frames = [
+                self.camera.capture_and_detect_mines()
+                for _ in range(self.visionConfig["scanFrames"])
+            ]
+            detections: list[Detection] = vote_on_frames(
+                frames,
+                iou_threshold=self.visionConfig["voteIoU"],
+                min_hits=self.visionConfig["minFrameHits"],
+                min_average_score=self.visionConfig["minAverageConfidence"],
+            )
         else:
-            detections: list[Detection] = (
-                self.camera.capture_and_detect_apriltags()
-            )  # take picture and get apriltag detections (not implemented yet)
+            # Single-shot scan: one frame, judged only by its own score.
+            # Cameras that gate at the looser voteThreshold can still hand
+            # back sub-confThreshold boxes, so re-apply the strict cutoff
+            # here -- with no average to defend, it is the only filter left.
+            detections = [
+                detection
+                for detection in self.camera.capture_and_detect_mines()
+                if detection.score >= self.visionConfig["confThreshold"]
+            ]
 
         new_mines: list[Mine] = []
 

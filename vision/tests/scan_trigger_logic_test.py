@@ -73,16 +73,9 @@ def _stub_hardware():
         imx500.NetworkIntrinsics = object
         sys.modules["picamera2.devices.imx500"] = imx500
 
-    # RPICamera imports these at module scope. Both ship with a working Pi
-    # install (PIL comes in with picamera2), so these stubs only ever fire on a
-    # dev machine.
-    try:
-        import dt_apriltags  # noqa: F401
-    except ImportError:
-        apriltags = types.ModuleType("dt_apriltags")
-        apriltags.Detector = object
-        sys.modules["dt_apriltags"] = apriltags
-
+    # RPICamera imports PIL at module scope (through vision.common.image). It
+    # ships with a working Pi install (it comes in with picamera2), so this stub
+    # only ever fires on a dev machine.
     try:
         import PIL  # noqa: F401
     except ImportError:

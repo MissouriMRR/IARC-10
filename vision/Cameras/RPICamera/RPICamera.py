@@ -1,9 +1,5 @@
 import numpy as np
 
-try:
-    from dt_apriltags import Detector
-except ImportError:  # mine detection works without the apriltag library
-    Detector = None
 from picamera2 import Picamera2
 from picamera2.devices import IMX500
 from picamera2.devices.imx500 import NetworkIntrinsics
@@ -86,15 +82,6 @@ class RPICamera(BaseCamera):
         with open(self.config["labelsPath"]) as f:
             self.labels = [line.strip() for line in f if line.strip()]
 
-        # Detect tags
-        if Detector is None:
-            print("WARNING: dt_apriltags not installed, apriltag detection disabled.")
-            self.apriltagDetector = None
-        else:
-            self.apriltagDetector = Detector(
-                families="tag36h11", nthreads=4, quad_decimate=2.0, refine_edges=1, debug=0
-            )
-
     def capture_and_detect_mines(self) -> list[Detection]:
         if self.input_w == -1 or self.input_h == -1:
             print("Camera not initialized, call initialize_camera()")
@@ -157,27 +144,6 @@ class RPICamera(BaseCamera):
         dets = dets[: self.config["maxDetections"]]
 
         return dets
-
-    def capture_and_detect_apriltags(self) -> list[Detection]:
-        if self.input_w == -1 or self.input_h == -1:
-            print("Camera not initialized, call initialize_camera(")
-            return []
-        if self.apriltagDetector is None:
-            print("dt_apriltags not installed, cannot detect apriltags")
-            return []
-        PILImage = self.capture_image(only_metadata=False)
-        grayscale_Image = PILImage.image.convert("L")  # convert to grayscale for apriltag
-        gray_array = np.array(grayscale_Image, dtype=np.uint8)
-        apriltags = self.apriltagDetector.detect(gray_array)
-
-        frame_size = self.picam2.camera_configuration()["main"]["size"]
-        detections = []
-        for i in apriltags:
-            width = i.corners[2][0] - i.corners[0][0]
-            height = i.corners[2][1] - i.corners[0][1]
-            # corners are already in main-frame pixels, same space as mine boxes
-            detections.append(Detection(1.0, (i.center[0], i.center[1], width, height), frame_size))
-        return detections
 
     def capture_image(self, only_metadata: bool) -> Image:
         # capture image and return as vision.common.image.Image object
