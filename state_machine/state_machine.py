@@ -5,11 +5,12 @@ import logging
 import time
 from asyncio import Task
 
+import flight.flight_log as flight_log
 from flight.utils.goto import FlightInterrupted
 from state_machine.drone import Drone
 from state_machine.flight_settings import FlightSettings
-from state_machine.interdrone import Interdrone
-from state_machine.states import State
+from state_machine.interdrone import CMD_MSG, Interdrone
+from state_machine.states import EmergencyLand, State
 
 # How long `run()` will wait for a previous run to finish tearing down before
 # giving up on starting a new one. Only ever nonzero on a cancel-and-restart,
@@ -123,6 +124,7 @@ class StateMachine:
 
         # run_task must be cleared on every exit path: run_manager waits while
         # it is set, so an exception escaping a state would hang the program.
+        failed_state: State | None = None
         try:
             await run_task
         except asyncio.CancelledError:
@@ -132,11 +134,45 @@ class StateMachine:
             logging.warning("State Machine stopped: %s", ex)
         except Exception:
             logging.exception("State Machine stopped on an error")
+            # _run leaves current_state on the state that raised.
+            failed_state = self.current_state
         finally:
             if self.run_task is not None:
                 self.run_task = None
 
                 logging.info("State Machine complete")
+
+        if failed_state is not None:
+            await self._land_after_error(failed_state)
+
+    async def _land_after_error(self, failed_state: State) -> None:
+        """Land in place after a state raised, if the flight code still has the vehicle.
+
+        Without this, run_manager exits and leaves the vehicle hovering in GUIDED
+        with nothing commanding it. Only acts when armed and in GUIDED: any other
+        mode means the pilot or an autopilot failsafe already has it.
+        """
+        try:
+            vehicle = self.drone.vehicle
+            ours: bool = vehicle.armed and vehicle.mode.name == "GUIDED"
+        except Exception:  # pylint: disable=broad-except
+            logging.exception("Cannot read the vehicle after a state error; not landing")
+            return
+        if not ours:
+            return
+
+        flight_log.event("error_land", state=failed_state.name)
+        if isinstance(failed_state, EmergencyLand):
+            # Restarting into the state that just failed could loop; go straight to LAND.
+            self.interdrone.command_vehicle_mode("LAND")
+            return
+
+        logging.critical(
+            "%s failed with the vehicle still in GUIDED -- landing in place", failed_state.name
+        )
+        # Same as an app EMERGENCY_LAND, so a later LAND command doesn't fly it home.
+        self.interdrone.set_cmd_msg(CMD_MSG.EMERGENCY_LAND)
+        await self.run(EmergencyLand(self.drone, self.flight_settings, self.interdrone))
 
     async def _run(self) -> None:
         """Runs the flight code specific to each state until completion."""
