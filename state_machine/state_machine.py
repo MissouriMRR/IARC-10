@@ -5,6 +5,7 @@ import logging
 import time
 from asyncio import Task
 
+from flight.utils.goto import FlightInterrupted
 from state_machine.drone import Drone
 from state_machine.flight_settings import FlightSettings
 from state_machine.interdrone import Interdrone
@@ -120,15 +121,22 @@ class StateMachine:
         self.run_task = run_task
         logging.info("State Machine started")
 
+        # run_task must be cleared on every exit path: run_manager waits while
+        # it is set, so an exception escaping a state would hang the program.
         try:
             await run_task
         except asyncio.CancelledError:
             logging.info("State Machine cancelled")
+        except FlightInterrupted as ex:
+            # The pilot or an autopilot failsafe took the vehicle out of GUIDED.
+            logging.warning("State Machine stopped: %s", ex)
+        except Exception:
+            logging.exception("State Machine stopped on an error")
+        finally:
+            if self.run_task is not None:
+                self.run_task = None
 
-        if self.run_task is not None:
-            self.run_task = None
-
-            logging.info("State Machine complete")
+                logging.info("State Machine complete")
 
     async def _run(self) -> None:
         """Runs the flight code specific to each state until completion."""
