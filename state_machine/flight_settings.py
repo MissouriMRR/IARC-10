@@ -356,6 +356,13 @@ class FlightSettings:
         all_drones: list[mission_config.DroneInfo] = config["drone_info"]
         if not any(d["id"] == resolved_id for d in all_drones):
             raise ValueError(f"Drone ID {resolved_id} not found in drone_info")
+        # A drone outside the mission has no route and no side, and would only find
+        # that out after takeoff.
+        if resolved_id not in config["drones_in_mission"]:
+            raise ValueError(
+                f"Drone ID {resolved_id} is not in drones_in_mission"
+                f" {config['drones_in_mission']}"
+            )
 
         # Parsed here, before anything flies: a directive with no mission loop must stop
         # run.py at startup, not leave a drone hovering after takeoff.
