@@ -10,11 +10,6 @@ from state_machine.drone import (
     LEG_GROUNDSPEED_M_S,
     LEG_TOLERANCE_M,
 )
-from state_machine.state_tracker import (
-    update_drone,
-    update_flight_settings,
-    update_state,
-)
 from state_machine.states.calc_scan_path import CalcScanPath
 from state_machine.states.drone_share import DroneShare
 from state_machine.states.end_run import EndRun
@@ -220,9 +215,6 @@ async def run(self: Scan) -> State:
         If the execution of the Scan state is canceled.
     """
     try:
-        update_state("Scan")
-        update_drone(self.drone)
-        update_flight_settings(self.flight_settings)
         logging.info("Scan state running")
 
         if self.drone.time_exceeded(self.flight_settings.max_flight_time):

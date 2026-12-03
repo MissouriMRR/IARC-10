@@ -4,11 +4,6 @@ import asyncio
 import json
 import logging
 
-from state_machine.state_tracker import (
-    update_drone,
-    update_flight_settings,
-    update_state,
-)
 from state_machine.states.land import Land
 from state_machine.states.state import State
 from state_machine.states.takeoff import Takeoff
@@ -50,9 +45,6 @@ async def run(self: Takeoff) -> State:
         If the execution of the Takeoff state is canceled.
     """
     try:
-        update_state("Takeoff")
-        update_drone(self.drone)
-        update_flight_settings(self.flight_settings)
         logging.info("Takeoff state running")
         action_type = ""
         # Commands from the app arrive as cmd_msg, commands from the operator as

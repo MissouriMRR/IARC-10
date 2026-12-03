@@ -10,11 +10,6 @@ import flight.flight_log as flight_log
 # import, so it must come before dronekit.
 import state_machine.drone  # noqa: F401  (imported for its dronekit patch)
 import dronekit
-from state_machine.state_tracker import (
-    update_drone,
-    update_flight_settings,
-    update_state,
-)
 from state_machine.states.emergency_land import EmergencyLand
 
 # Modes that are already bringing the vehicle down. RTL counts: if the autopilot
@@ -50,10 +45,6 @@ async def run(self: EmergencyLand) -> None:
     cancelled mid-manoeuvre); this state is the manoeuvre that must not be
     deferred, and nothing should be waiting to interrupt it.
     """
-    update_state("EmergencyLand")
-    update_drone(self.drone)
-    update_flight_settings(self.flight_settings)
-
     vehicle = self.drone.vehicle
     logging.critical(
         "EmergencyLand state running -- descending in place (mode=%s, armed=%s)",

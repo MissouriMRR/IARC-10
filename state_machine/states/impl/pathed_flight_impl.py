@@ -5,11 +5,6 @@ import logging
 
 import flight.flight_log as flight_log
 from flight.waypoint import Waypoint
-from state_machine.state_tracker import (
-    update_drone,
-    update_flight_settings,
-    update_state,
-)
 from state_machine.states.land import Land
 from state_machine.states.pathed_flight import PathedFlight
 from state_machine.states.state import State
@@ -55,9 +50,6 @@ async def run(self: PathedFlight) -> State:
         If the execution of the PathedFlight state is canceled.
     """
     try:
-        update_state("PathedFlight")
-        update_drone(self.drone)
-        update_flight_settings(self.flight_settings)
         logging.info("PathedFlight state running")
 
         route = self.flight_settings.flight_path[str(self.drone.id)]
@@ -77,7 +69,6 @@ async def run(self: PathedFlight) -> State:
             reached = await self.drone.gotoWaypoint(altitude_m=self.flight_settings.mission_altitude_m)
             self.drone.last_reached_waypoint = reached
             _capture_photo(self, reached)
-            update_drone(self.drone)
 
         flight_log.event("pathed_route_done")
         return Land(self.drone, self.flight_settings, self.interdrone)

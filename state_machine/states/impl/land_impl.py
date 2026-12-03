@@ -3,11 +3,6 @@
 import asyncio
 import logging
 
-from state_machine.state_tracker import (
-    update_state,
-    update_drone,
-    update_flight_settings,
-)
 from state_machine.states.land import Land
 
 
@@ -21,9 +16,6 @@ async def run(self: Land) -> None:
 
     """
     try:
-        update_state("Land")
-        update_drone(self.drone)
-        update_flight_settings(self.flight_settings)
         logging.info("Land state running")
 
         if self.drone.position_stream is not None:

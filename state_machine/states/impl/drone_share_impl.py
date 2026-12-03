@@ -5,11 +5,6 @@ import logging
 import math
 
 import flight.flight_log as flight_log
-from state_machine.state_tracker import (
-    update_drone,
-    update_flight_settings,
-    update_state,
-)
 from state_machine.states.calc_scan_path import CalcScanPath
 from state_machine.states.drone_share import DroneShare
 from state_machine.states.state import State
@@ -107,9 +102,6 @@ async def run(self: DroneShare) -> State:
         If the execution of the DroneShare state is canceled.
     """
     try:
-        update_state("DroneShare")
-        update_drone(self.drone)
-        update_flight_settings(self.flight_settings)
         logging.info("DroneShare state running")
 
         waypoint = self.drone.last_reached_waypoint

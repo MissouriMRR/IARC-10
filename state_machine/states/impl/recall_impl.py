@@ -3,11 +3,6 @@
 import asyncio
 import logging
 
-from state_machine.state_tracker import (
-    update_drone,
-    update_flight_settings,
-    update_state,
-)
 from state_machine.states.land import Land
 from state_machine.states.recall import Recall
 from state_machine.states.state import State
@@ -36,9 +31,6 @@ async def run(self: Recall) -> State:
 
     """
     try:
-        update_state("Recall")
-        update_drone(self.drone)
-        update_flight_settings(self.flight_settings)
         logging.info("Recall state running")
 
         await self.drone.recall(self.flight_settings.mission_altitude_m)

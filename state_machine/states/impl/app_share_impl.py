@@ -4,11 +4,6 @@ import asyncio
 import logging
 
 import flight.flight_log as flight_log
-from state_machine.state_tracker import (
-    update_state,
-    update_drone,
-    update_flight_settings,
-)
 from state_machine.states.state import State
 from state_machine.states.app_share import AppShare
 from state_machine.states.recall import Recall
@@ -40,9 +35,6 @@ async def run(self: AppShare) -> State:
     state.
     """
     try:
-        update_state("AppShare")
-        update_drone(self.drone)
-        update_flight_settings(self.flight_settings)
         logging.info("AppShare state running")
 
         # The mission's own final route -- EndRun already resynced

@@ -7,11 +7,6 @@ import math
 
 import flight.flight_log as flight_log
 from flight.waypoint import Waypoint
-from state_machine.state_tracker import (
-    update_drone,
-    update_flight_settings,
-    update_state,
-)
 from state_machine.states.calc_scan_path import CalcScanPath
 from state_machine.states.end_run import EndRun
 from state_machine.states.expand_nodes import ExpandNodes
@@ -145,9 +140,6 @@ async def run(self: CalcScanPath) -> State:
         If the execution of the CalcScanPath state is canceled.
     """
     try:
-        update_state("CalcScanPath")
-        update_drone(self.drone)
-        update_flight_settings(self.flight_settings)
         logging.info("CalcScanPath state running")
 
         if self.drone.time_exceeded(self.flight_settings.max_flight_time):

@@ -4,11 +4,6 @@ import asyncio
 import logging
 
 import flight.flight_log as flight_log
-from state_machine.state_tracker import (
-    update_drone,
-    update_flight_settings,
-    update_state,
-)
 from state_machine.states.end_run import EndRun
 from state_machine.states.expand_nodes import ExpandNodes
 from state_machine.states.state import State
@@ -42,9 +37,6 @@ async def run(self: ExpandNodes) -> State:
         If the execution of the ExpandNodes state is canceled.
     """
     try:
-        update_state("ExpandNodes")
-        update_drone(self.drone)
-        update_flight_settings(self.flight_settings)
         logging.info("ExpandNodes state running")
 
         planner = self.drone.planner

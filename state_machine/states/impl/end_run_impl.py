@@ -6,11 +6,6 @@ import time
 
 import flight.flight_log as flight_log
 from state_machine.flight_settings import Side
-from state_machine.state_tracker import (
-    update_drone,
-    update_flight_settings,
-    update_state,
-)
 from state_machine.states.app_share import AppShare
 from state_machine.states.calc_scan_path import CalcScanPath
 from state_machine.states.end_run import EndRun
@@ -188,9 +183,6 @@ async def run(self: EndRun) -> State:
         If the execution of the EndRun state is canceled.
     """
     try:
-        update_state("EndRun")
-        update_drone(self.drone)
-        update_flight_settings(self.flight_settings)
         logging.info("EndRun state running")
 
         planner = self.drone.planner
