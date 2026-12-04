@@ -1,8 +1,8 @@
 """Highlight green training targets red and tint the rest blue.
 
 Usage:
-  python convert_images_modified.py input.jpg -o output.jpg
-  python convert_images_modified.py input.jpg -o output.jpg --mode editor
+  python convert_images.py input.jpg -o output.jpg
+  python convert_images.py input.jpg -o output.jpg --mode editor
 
 The default mask mode is reliable across changing outdoor illumination.
 Editor mode approximates global color sliders; exact slider math is app-specific.
@@ -31,7 +31,7 @@ def editor_approx(image, hue_degrees=-162, saturation=100, temperature=-100, tin
 
 def highlight_mines(image, min_hue=77, max_hue=93, min_sat=125, min_val=75,
                     blue_strength=0.90, red_strength=0.98,
-                    min_area=20, max_area=2400):
+                    min_area=20, max_area=4400):
     """Select compact cyan-green mines, not ordinary green grass or turf.
 
     Calibrated from the uploaded collage: mine HSV hue is about 81-85 on
@@ -89,7 +89,7 @@ def main():
     parser.add_argument('--max-hue', type=int, default=93)
     parser.add_argument('--min-sat', type=int, default=125)
     parser.add_argument('--min-val', type=int, default=77)
-    parser.add_argument('--min-area', type=int, default=20)
+    parser.add_argument('--min-area', type=int, default=60)
     parser.add_argument('--max-area', type=int, default=2400)
     parser.add_argument('--save-mask', type=Path)
     args = parser.parse_args()
