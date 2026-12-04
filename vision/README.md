@@ -9,8 +9,10 @@
 | `Cameras/MrrsimCamera/` | The MRRSim camera (`-a` runs): frames streamed from the sim, YOLO on the host with `models/sim_yolo/mine_v11s_2026-02-16.pt` (needs `uv run --extra vision`). Config: `airsim_config.json`. |
 | `common/` | Shared types (`Detection`, `Image`, ...), `drone_coordinates.py` (the projection math), `mine_voting.py` (the multi-frame vote). |
 | `BIGVISIONCLASS.py` | `Vision.scan()`: burst capture + vote + geolocation. Not wired into the flight states yet (they do single-shot detection). |
-| `models/` | `pi_imx500/` (Pi: `mine_detector.rpk` + `labels.txt`) and `sim_yolo/` (sim: `mine_v11s_2026-02-16.pt`). The two are different models. |
+| `models/` | `pi_imx500/` (Pi: `mine_detector.rpk` + `labels.txt`) and `sim_yolo/` (sim: `mine_v11s_2026-02-16.pt`). The two are different models. `pi_imx500/mine_detector_robust2.rpk` (+ `.pt`) is a newer Pi model, not used by the flight code yet: see `training/README.md`. |
 | `tests/` | Bench and hardware scripts, plus the off-Pi tests (see the end of this file). |
+| `training/` | How the `robust2` Pi model was trained, exported and tested (simulated altitude tests, false alarms, Pi bench tests). Runs in a separate Python 3.10-3.12 env, not the project's. |
+| `tools/` | Standalone Pi scripts for the new model: live view, detection log, 2x2 ROI scan, flight-day capture (`tools/FLIGHT_DAY.md`). |
 
 Takeoff picks the camera: `MrrsimCamera` for `-a` runs, otherwise `RPICamera`.
 
