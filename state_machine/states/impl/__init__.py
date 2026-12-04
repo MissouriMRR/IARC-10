@@ -6,6 +6,7 @@ from state_machine.states.impl.start_impl import Start
 from state_machine.states.impl.takeoff_impl import Takeoff
 from state_machine.states.impl.app_share_impl import AppShare
 from state_machine.states.impl.calc_scan_path_impl import CalcScanPath
+from state_machine.states.impl.calibration_impl import Calibration
 from state_machine.states.impl.drone_share_impl import DroneShare
 from state_machine.states.impl.end_run_impl import EndRun
 from state_machine.states.impl.expand_nodes_impl import ExpandNodes

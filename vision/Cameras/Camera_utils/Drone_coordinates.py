@@ -123,6 +123,19 @@ def pixel_to_geocoord_gimbal(
     using drone pose + gimbal-stabilized camera
     """
 
+    dlat, dlon = pixel_to_offset(px, py, image_width, image_height, h_fov, v_fov, drone, gimbal)
+
+    return drone.lat + dlat, drone.lon + dlon
+
+
+def pixel_to_offset(px, py, image_width, image_height, h_fov, v_fov, drone: DronePose, gimbal: GimbalPose) -> tuple[float, float]:
+    """
+    Converts pixel coordinates to offset in meters
+    using drone pose + gimbal-stabilized camera
+    """
+
+    # ---- Pixel to camera ray ----
+    
     # ---- Pixel to camera ray ----
     x = (px - image_width / 2) / (image_width / 2)
     y = (py - image_height / 2) / (image_height / 2)
@@ -149,9 +162,8 @@ def pixel_to_geocoord_gimbal(
         return None
 
     dx, dy = ground_point[0], ground_point[1]
-    dlat, dlon = meters_to_latlon(dx, dy, drone.lat)
 
-    return drone.lat + dlat, drone.lon + dlon
+    return dx, dy
 
 
 # ============================================================

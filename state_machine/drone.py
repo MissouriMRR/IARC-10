@@ -169,6 +169,7 @@ class Drone:
         baud : int, default None
             The baud rate, or None to use the default.
         """
+        
         self._sim_mode: SimMode | None = None
         self._vehicle: dronekit.Vehicle | None = None
         self.address: str = address
@@ -265,6 +266,10 @@ class Drone:
         # because the partner's route never arrived or didn't connect.
         self.reported_half_route: bool = False
         # TODO: add reference to mine and path data classes
+
+        self.gps_offset = (0,0) 
+        # offset in lat/lon that is found in the calibration state.
+        # TODO: Actually implement the calibration when flying
 
     @property
     def is_connected(self) -> bool:
