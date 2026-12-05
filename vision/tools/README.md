@@ -8,10 +8,10 @@ flight day; the flight code uses `vision/Cameras/RPICamera` instead. They need o
 |---|---|
 | `mine_live.py` | Watch detections live in a browser (`--stream`), log every detection (`--log`), try the 2x2 ROI scan (`--grid 2`) |
 | `roi_snapshot.py` | Take one photo with the detections of the whole image (green) and of the 2x2 scan (blue) drawn on it |
-| `flight_capture.py` | Record a flight: photos for the dataset, detections, frame timing, Pi temperature, telemetry. Guide: [FLIGHT_DAY.md](FLIGHT_DAY.md) |
 | `camera_calibration_datasheet.yaml` | Provisional camera intrinsics from the datasheet (not calibrated yet) |
 
-`flight_capture.py` and `roi_snapshot.py` import from `mine_live.py`: keep the three in the same folder.
+`roi_snapshot.py` imports from `mine_live.py`: keep them in the same folder. For flights, use the team's
+`RPICamera` (with `start_video()` for recording) and `flight/flight_log.py` for telemetry.
 
 ## Coordinates
 
@@ -28,7 +28,7 @@ From the repository root, in PowerShell on the laptop (`pi` = your SSH host for 
 ```powershell
 ssh pi "mkdir -p ~/mine-test"
 scp vision\models\pi_imx500\mine_detector_robust2.rpk pi:mine-test/network.rpk
-scp vision\models\pi_imx500\labels.txt vision\tools\mine_live.py vision\tools\roi_snapshot.py vision\tools\flight_capture.py pi:mine-test/
+scp vision\models\pi_imx500\labels.txt vision\tools\mine_live.py vision\tools\roi_snapshot.py pi:mine-test/
 ```
 
 The first start uploads the network to the camera (about 1 minute); later starts in the same boot are faster.

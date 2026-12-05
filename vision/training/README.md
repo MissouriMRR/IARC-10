@@ -5,7 +5,7 @@ how it was tested. The resulting model is `vision/models/pi_imx500/mine_detector
 (+ the `.pt` it was exported from). Every number below is in [RESULTS.md](RESULTS.md).
 
 > **Status:** all accuracy numbers come from **simulated** images (real photos shrunk to flight altitude).
-> There are no real aerial AI Camera images yet. The first flight day should collect them (`vision/tools/FLIGHT_DAY.md`).
+> There are no real aerial AI Camera images yet. The first flight day should collect them.
 
 ## Why a new model
 
