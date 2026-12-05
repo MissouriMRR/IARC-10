@@ -5,14 +5,42 @@
 | Path | What it is |
 | --- | --- |
 | `Cameras/baseCamera.py` | Camera interface, plus pixel → ground (lat, lon) projection using the camera's FOV, mount offset and mount rotation. |
-| `Cameras/RPICamera/` | The Pi's IMX500 camera: on-sensor inference with `models/pi_imx500/mine_detector.rpk`. Config: `config.json`. |
+| `Cameras/RPICamera/` | The Pi's IMX500 camera: on-sensor inference with `models/pi_imx500/mine_detector.rpk`. Config: `config.json`. Optional H.264 recording with `start_video()` (needs `videoRes`). |
+| `Cameras/FakeCamera/` | Laptop stand-in for `RPICamera`: no hardware, real frame timing, random mines with int8-like duplicate boxes. |
 | `Cameras/MrrsimCamera/` | The MRRSim camera (`-a` runs): frames streamed from the sim, YOLO on the host with `models/sim_yolo/mine_v11s_2026-02-16.pt` (needs `uv run --extra vision`). Config: `airsim_config.json`. |
-| `common/` | Shared types (`Detection`, `Image`, ...), `drone_coordinates.py` (the projection math), `mine_voting.py` (the multi-frame vote). |
+| `common/` | Shared types (`Detection`, `Image`, ...), `drone_coordinates.py` (the projection math), `mine_voting.py` (the multi-frame vote), `pi_stats.py` (Pi temperature / throttling / CPU). |
 | `BIGVISIONCLASS.py` | `Vision.scan()`: burst capture + vote + geolocation. Not wired into the flight states yet (they do single-shot detection). |
-| `models/` | `pi_imx500/` (Pi: `mine_detector.rpk` + `labels.txt`) and `sim_yolo/` (sim: `mine_v11s_2026-02-16.pt`). The two are different models. |
+| `models/` | `pi_imx500/` (Pi: `mine_detector.rpk` + `labels.txt`) and `sim_yolo/` (sim: `mine_v11s_2026-02-16.pt`). The two are different models. `pi_imx500/mine_detector_robust2.rpk` (+ `.pt`) is a newer Pi model, not used by the flight code yet: see `training/README.md`. |
 | `tests/` | Bench and hardware scripts, plus the off-Pi tests (see the end of this file). |
+| `training/` | How the `robust2` Pi model was trained, exported and tested (simulated altitude tests, false alarms, Pi bench tests). Runs in a separate Python 3.10-3.12 env, not the project's. |
+| `tools/` | Standalone Pi scripts for the new model: live view, detection log, 2x2 ROI scan, snapshot. |
 
 Takeoff picks the camera: `MrrsimCamera` for `-a` runs, otherwise `RPICamera`.
+
+## The other READMEs in short
+
+- [`training/README.md`](training/README.md): how the `robust2` Pi model was built (5 models, each adding one kind of
+  data: altitude, mine-free grass, camera degradations) and its simulated results. Use threshold 0.4 and merge
+  duplicate boxes; an olive mine was not detected, and there are no real aerial AI Camera images yet.
+- [`training/pi_tests/README.md`](training/pi_tests/README.md): bench tests of `robust2` on the Pi Zero 2 W: live
+  detection, photo timing and a 12-minute endurance run (15 analyses/s, no throttling).
+- [`tools/README.md`](tools/README.md): how to copy the model to the Pi and run the live view, detection log, 2x2 ROI
+  scan and snapshot scripts, and the coordinate convention they log in.
+
+## AI Camera notes (measured on the Pi Zero 2 W)
+
+- Photos: a 2028x1520 still from the running stream takes ~0.2 s and the model keeps ~14.4 analyses/s;
+  4056x3040 forces the sensor's full mode and drops the model to 2.7/s, so don't use it while detecting.
+  Indoors, ~1 MB per 2028x1520 JPEG on textured ground.
+- Video: 1280x960 H.264 on the `lores` stream (`RPICamera.start_video`) did not slow the model; ~0.3 GB/h on a
+  still scene, up to ~1.8 GB/h moving.
+- Timing: `SensorTimestamp` is `CLOCK_MONOTONIC`; frames reach Python ~45 ms after it (~105 ms when the loop
+  also writes files). Start-up (Python + camera + model upload) is ~20 s, the first upload after boot ~1 min.
+- ROI: with `set_inference_roi_abs`, `convert_inference_coords` ignores the ROI (boxes off by up to ~1000 px);
+  convert as `sensor = roi_x + relative * roi_w` (see `tools/mine_live.py`). ROI changes apply one frame later.
+- Clock: the Pi has no clock battery; without internet its wall clock can be wrong. Check `date` before flying.
+- Power: the Pi rebooted once while uploading the model and once lost the camera until the ribbon was reseated.
+  Use a solid 5 V supply and check `vcgencmd get_throttled` (0x0 = fine, also in `common/pi_stats.py`).
 
 # Raspberry Pi Setup
 
