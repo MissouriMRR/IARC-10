@@ -31,6 +31,7 @@ class RPICamera(BaseCamera):
         self.labels = []
         self.picam2 = None
         self.imx500 = None
+        self.encoder = None  # set while start_video() is recording
 
         # Order of the four numbers in each raw box the network emits.
         #   "xy" -> [x1, y1, x2, y2]   (Ultralytics YOLO exported with format="imx")
@@ -69,8 +70,12 @@ class RPICamera(BaseCamera):
       lores = {"size": self.config["loresRes"], "format": "YUV420"}
       )
       """
+        # Optional second, smaller stream for start_video(). Only configured when
+        # "videoRes" is set, so the camera is unchanged otherwise.
+        video_res = self.config.get("videoRes")
+        lores = {"size": tuple(video_res), "format": "YUV420"} if video_res else None
         config = self.picam2.create_preview_configuration(
-            controls={"FrameRate": intrinsics.inference_rate}, buffer_count=12
+            lores=lores, controls={"FrameRate": intrinsics.inference_rate}, buffer_count=12
         )
 
         self.picam2.configure(config)
@@ -144,6 +149,27 @@ class RPICamera(BaseCamera):
         dets = dets[: self.config["maxDetections"]]
 
         return dets
+
+    def start_video(self, path: str, bitrate: int = 4_000_000) -> None:
+        """Record every frame to `path` (raw H.264) with the hardware encoder, plus
+        `<path>_pts.txt` with one timestamp per frame, while detection keeps running.
+        Needs "videoRes" (e.g. [1280, 960]) in the config. On a Pi Zero 2 W, 1280x960
+        did not slow the model (15 analyses/s with and without video)."""
+        if self.picam2 is None or not self.config.get("videoRes"):
+            print('Video needs an initialized camera and "videoRes" in the config')
+            return
+        from picamera2.encoders import H264Encoder
+        from picamera2.outputs import FileOutput
+
+        self.encoder = H264Encoder(bitrate=bitrate)
+        self.picam2.start_encoder(
+            self.encoder, FileOutput(path, pts=f"{path}_pts.txt"), name="lores"
+        )
+
+    def stop_video(self) -> None:
+        if self.encoder is not None:
+            self.picam2.stop_encoder()
+            self.encoder = None
 
     def capture_image(self, only_metadata: bool) -> Image:
         # capture image and return as vision.common.image.Image object
