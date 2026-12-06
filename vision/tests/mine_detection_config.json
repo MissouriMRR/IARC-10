@@ -1,5 +1,5 @@
 {
-  "modelPath": "models/pi_imx500/mine_detector.rpk",
+  "modelPath": "models/pi_imx500/mine_detector_robust2.rpk",
   "labelsPath": "models/pi_imx500/labels.txt",
   "bboxOrder": "xy",
   "shutterSpeed": 3000,
