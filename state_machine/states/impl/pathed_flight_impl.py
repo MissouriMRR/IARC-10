@@ -11,7 +11,9 @@ from state_machine.states.state import State
 
 
 def _capture_photo(self: PathedFlight, waypoint: Waypoint) -> None:
-    """Takes one photo where the drone is now and keeps it on Drone.last_captured_image."""
+    """Takes one photo where the drone is now, keeps it on Drone.last_captured_image, and,
+    when the vision config's saveImages is true, saves it as
+    Logs/<run_id>/drone_<id>_<waypoint name>.jpg next to the flight log."""
     camera = self.drone.camera
     if camera is None:
         logging.warning("drone %d has no camera configured -- skipping photo", self.drone.id)
@@ -23,10 +25,22 @@ def _capture_photo(self: PathedFlight, waypoint: Waypoint) -> None:
         return
 
     self.drone.last_captured_image = image
+
+    # Save image to path, if the vision config the camera was built from asks for it
+    path = None
+    if camera.config.get("saveImages", False):
+        path = flight_log.run_dir() / f"drone_{self.drone.id}_{waypoint.name}.jpg"
+        try:
+            image.image.convert("RGB").save(path, quality=95)
+        except OSError as ex:
+            logging.warning("drone %d: could not save photo to %s: %s", self.drone.id, path, ex)
+            path = None
+
     flight_log.event(
         "photo_captured",
         waypoint=flight_log.waypoint_brief(waypoint),
         size=image.image.size,
+        file=str(path) if path else None,
     )
 
 
@@ -66,7 +80,9 @@ async def run(self: PathedFlight) -> State:
                 flight_log.event("pathed_time_exceeded", remaining=len(self.drone.waypoints))
                 break
 
-            reached = await self.drone.gotoWaypoint(altitude_m=self.flight_settings.mission_altitude_m)
+            reached = await self.drone.gotoWaypoint(
+                altitude_m=self.flight_settings.mission_altitude_m
+            )
             self.drone.last_reached_waypoint = reached
             _capture_photo(self, reached)
 
