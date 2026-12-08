@@ -6,7 +6,7 @@ import json
 from logging import exception
 import math
 
-from vision.common.mine_voting import vote_on_mine
+from vision.common.mine_voting import vote_on_frames
 
 
 
@@ -115,7 +115,12 @@ async def run(self: Calibration) -> State:
                     for _ in range(visionConfig["scanFrames"])
                 ]
                 
-                detections = vote_on_mine(frames)
+                detections = vote_on_frames(
+                frames,
+                iou_threshold=visionConfig["voteIoU"],
+                min_hits=visionConfig["minFrameHits"],
+                min_average_score=visionConfig["minAverageConfidence"],
+            )
 
                 if len(detections) != 1:
                     logging.warning("No mine or multiple mines detected. Cannot determine offset.")
@@ -159,7 +164,12 @@ async def run(self: Calibration) -> State:
                 for _ in range(visionConfig["scanFrames"])
             ]
 
-            detections = vote_on_mine(frames)
+            detections = vote_on_frames(
+                frames,
+                iou_threshold=visionConfig["voteIoU"],
+                min_hits=visionConfig["minFrameHits"],
+                min_average_score=visionConfig["minAverageConfidence"],
+            )
 
             if len(detections) == 0:
                 await move(vector=(0,0, -0.05), drone_oriented=True)
