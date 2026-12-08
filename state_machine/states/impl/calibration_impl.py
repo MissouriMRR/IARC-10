@@ -41,7 +41,7 @@ INITIAL_CALIBRATION_HEIGHT = 2.0 # height above ground for initial calibration p
 
 NUM_FRAMES_FOR_CALIBRATION_VOTING = 5
 MIN_OFFSET_FOR_CALIBRATION = 0.1  # minimum offset in meters to consider for calibration
-MIN_CONSECUTIVE_FRAMES_IN_RANGE = 10  # minimum number of consecutive frames within the calibration range
+MIN_CONSECUTIVE_CHECKS_IN_RANGE = 10  # minimum number of consecutive frames within the calibration range
 
 
 async def run(self: Calibration) -> State:
@@ -169,14 +169,14 @@ async def run(self: Calibration) -> State:
 
         offset = get_mine_offset(detections[0])
 
-        consecutive_frames_in_range = 0
+        consecutive_checks_in_range = 0
 
-        while consecutive_frames_in_range <= MIN_CONSECUTIVE_FRAMES_IN_RANGE:
+        while consecutive_checks_in_range <= MIN_CONSECUTIVE_CHECKS_IN_RANGE:
 
             if math.sqrt(offset[0]**2 + offset[1]**2) < MIN_OFFSET_FOR_CALIBRATION:
-                consecutive_frames_in_range += 1
+                consecutive_checks_in_range += 1
             else:
-                consecutive_frames_in_range = 0
+                consecutive_checks_in_range = 0
                 
             offset = get_mine_offset()
             await move(vector=offset, drone_oriented=True)
