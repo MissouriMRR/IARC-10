@@ -14,6 +14,16 @@ class Cell:
         self.__next_in_path: Cell | None = None
         self.__neighbors: list[Cell] = []
 
+    @property
+    def x(self) -> int:
+        """Column of this cell in the field."""
+        return self.__x
+
+    @property
+    def y(self) -> int:
+        """Row of this cell in the field."""
+        return self.__y
+
     def impassible(self) -> bool:
         """Return True if this cell holds a mine."""
         return self.__mine
@@ -80,6 +90,10 @@ class Field:
             for tx, ty in ((x, y + 1), (x, y - 1), (x - 1, y), (x + 1, y))
             if 0 <= tx < self.__width and 0 <= ty < self.__height
         ]
+
+    def get_cell(self, x: int, y: int) -> Cell:
+        """Return the cell at (x, y)."""
+        return self.__cells[y][x]
 
     def impassible(self, x: int, y: int) -> bool:
         """Return True if the cell at (x, y) holds a mine."""
