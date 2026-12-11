@@ -30,6 +30,10 @@ class Cell:
         """Mark this cell as holding a mine."""
         self.__mine = True
 
+    def remove_mine(self) -> None:
+        """Mark this cell as clear of mines."""
+        self.__mine = False
+
     def set_next(self, other: Cell) -> None:
         """Set the cell that follows this one in the path."""
         self.__next_in_path = other
@@ -86,6 +90,12 @@ class Field:
         self.__cells[y][x].add_mine()
         for neighbor in self.__adjacent(x, y):
             neighbor.set_neighbor_mine(True)
+
+    def remove_mine(self, x: int, y: int) -> None:
+        """Clear the mine at (x, y) and unflag cells no longer next to any mine."""
+        self.__cells[y][x].remove_mine()
+        for neighbor in self.__adjacent(x, y):
+            neighbor.set_neighbor_mine(any(c.impassible() for c in neighbor.get_neighbors()))
 
     # Need to add safety checks for ensuring no mines along side valid movement
     def add_path_segment(self, x1: int, y1: int, x2: int, y2: int) -> None:
