@@ -1,5 +1,5 @@
 import heapq
-from flight.pathfinding.cellField.field import cell
+from flight.pathfinding.cellField.field import Cell
 
 
 def reconstructPath(came_from, current) -> list:
@@ -9,7 +9,7 @@ def reconstructPath(came_from, current) -> list:
         total_path.append(came_from)
     return reversed(total_path)
 
-def aStar(start:cell, goal:int, heuristic:function):
+def aStar(start:Cell, goal:int, heuristic:function):
     
     cameFrom = map()
 
@@ -26,7 +26,7 @@ def aStar(start:cell, goal:int, heuristic:function):
         if current == goal:
             return reconstructPath(cameFrom, current)
 
-        for neighbor in  current.getNeighbors():
+        for neighbor in  current.get_neighbors():
             tenativeGscore = gScore[current] + 1
             if not(neighbor in gScore) or tenativeGscore < gScore[neighbor]:
                 cameFrom[neighbor] = current
