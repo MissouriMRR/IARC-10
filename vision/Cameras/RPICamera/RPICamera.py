@@ -1,10 +1,12 @@
+import time
+
 import numpy as np
 
 from picamera2 import Picamera2
 from picamera2.devices import IMX500
 from picamera2.devices.imx500 import NetworkIntrinsics
 
-from vision.common.detection import Detection
+from vision.common.detection import Detection, merge_duplicates
 from vision.common.image import Image
 from vision.common.drone_coordinates import GimbalPose
 from vision.Cameras.baseCamera import BaseCamera
@@ -74,8 +76,12 @@ class RPICamera(BaseCamera):
         # "videoRes" is set, so the camera is unchanged otherwise.
         video_res = self.config.get("videoRes")
         lores = {"size": tuple(video_res), "format": "YUV420"} if video_res else None
+        # Our .rpk files carry no inference rate, so without "frameRate" the camera
+        # runs at 30 fps and the chip only analyses some frames (robust2: 1 in 4,
+        # ~7/s). At 15 fps robust2 analyses every frame.
+        frame_rate = self.config.get("frameRate") or intrinsics.inference_rate
         config = self.picam2.create_preview_configuration(
-            lores=lores, controls={"FrameRate": intrinsics.inference_rate}, buffer_count=12
+            lores=lores, controls={"FrameRate": frame_rate}, buffer_count=12
         )
 
         self.picam2.configure(config)
@@ -91,11 +97,19 @@ class RPICamera(BaseCamera):
         if self.input_w == -1 or self.input_h == -1:
             print("Camera not initialized, call initialize_camera()")
             return []
-        metadata = self.capture_image(only_metadata=True).metadata
-        outputs = self.imx500.get_outputs(metadata, add_batch=True)
-        if outputs is None:
-            print("WARNING: model returned no outputs.")
-            return []
+        # Frames the chip did not analyse carry no outputs. Skip them, so every call
+        # is one analysed frame: otherwise a 10-frame scan can hold only 2-3 real
+        # analyses and never reach minFrameHits. Also covers the model upload
+        # right after start (up to ~1 min on the first run after boot).
+        deadline = time.monotonic() + self.config.get("outputTimeoutS", 2.0)
+        while True:
+            metadata = self.capture_image(only_metadata=True).metadata
+            outputs = self.imx500.get_outputs(metadata, add_batch=True)
+            if outputs is not None:
+                break
+            if time.monotonic() > deadline:
+                print("WARNING: model returned no outputs.")
+                return []
         if len(outputs) < 3:
             print(
                 f"WARNING: model returned {len(outputs)} output tensors, "
@@ -145,6 +159,8 @@ class RPICamera(BaseCamera):
                 )
             )
 
+        # Before maxDetections, so duplicates of one mine can't fill every slot.
+        dets = merge_duplicates(dets, self.config.get("mergeRadius", 0.0))
         dets.sort(key=lambda d: d.score, reverse=True)
         dets = dets[: self.config["maxDetections"]]
 

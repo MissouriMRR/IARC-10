@@ -17,7 +17,7 @@ for _p in (_IARC_DIR, _VISION_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from vision.common.detection import Detection  # noqa: E402
+from vision.common.detection import Detection, merge_duplicates  # noqa: E402
 from vision.common.mine_voting import iou, vote_on_frames  # noqa: E402
 
 IMAGE_SIZE = (640, 480)
@@ -94,6 +94,17 @@ def main():
 
     check("no frames -> no detections", vote_on_frames([], **VOTE) == [])
     check("all-empty frames -> no detections", vote_on_frames([[]] * 5, **VOTE) == [])
+
+    print("\nmerge_duplicates (int8 robust2 puts 2-4 shifted boxes on one mine):")
+    # Boxes from a real robust2 frame on the Pi: two mines, each with a duplicate.
+    frame = [det(0.88, 382, 124, 42, 43), det(0.73, 388, 127, 53, 50),
+             det(0.73, 264, 202, 41, 56), det(0.62, 264, 196, 38, 43)]
+    merged = merge_duplicates(frame, 1.0)
+    check("two mines with duplicates -> two boxes", len(merged) == 2)
+    check("keeps the most confident box of each mine", sorted(d.score for d in merged) == [0.73, 0.88])
+    check("boxes a few sizes apart are kept", len(merge_duplicates([det(0.9, 100, 100), det(0.8, 200, 100)], 1.0)) == 2)
+    check("radius 0 turns it off", len(merge_duplicates(frame, 0)) == 4)
+    check("empty frame -> empty", merge_duplicates([], 1.0) == [])
 
     print("\nall checks passed")
 
