@@ -45,6 +45,50 @@ Errors that predate these checks are recorded as `# noqa` comments (ruff) and in
 `.basedpyright/baseline.json` (basedpyright), so only new ones fail. When you fix a recorded type
 error, commit the updated baseline.
 
+## State machine
+
+Each drone runs the same states; drone 1 leads.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Start
+    Start --> Takeoff : all armable + pinged, ARM (console or app)
+    Takeoff --> Land : "takeoff" cmd (hover 5 s, fly home)
+    Takeoff --> PathedFlight : "mission" + flight_directive=Pathed
+    Takeoff --> AwaitingTask : "mission" + flight_directive=RealTimeGen
+
+    PathedFlight --> Land : route flown / time exceeded
+
+    AwaitingTask --> Land : always, until tasks exist
+    AwaitingTask --> Scan : scan task, drones 2-4 (TODO)
+    AwaitingTask --> Validate : validate task, drone 1 (TODO)
+    AwaitingTask --> Center : center task (TODO)
+    Scan --> AwaitingTask
+    Validate --> AwaitingTask
+    Center --> AwaitingTask
+    Land --> [*]
+
+    EmergencyLand --> [*]
+    note right of EmergencyLand : entered only by interrupt
+```
+
+| State | What it does | Status |
+|---|---|---|
+| `Start` | Connects, waits for the other drones, arms. | Works. Taskmaker setup, app ping and Nack are TODO. |
+| `Takeoff` | Takes off, then goes to the state for the mission's `flight_directive`. | Works. Waiting for "task complete" from drones 2-4 is TODO. |
+| `AwaitingTask` | Gets the next task and goes to the state that carries it out. | Skeleton: goes straight to `Land`. |
+| `Scan` | Drones 2-4: flies to a target, photographs it and looks for mines. | Partial: results aren't sent to drone 1. |
+| `Validate` | Drone 1: re-checks part of the path. | Skeleton. |
+| `Center` | Centers over a known mine to correct GPS. | Skeleton. |
+| `PathedFlight` | Flies the config's `flight_path`, for Pathed missions. | Works. |
+| `Land` | Flies home and lands. | Works. A passed-in landing spot is TODO. |
+| `EmergencyLand` | Lands in place. Entered by interrupt from any state. | Works. |
+
+In a RealTimeGen mission, `Scan`, `Validate` and `Center` each return to `AwaitingTask`. Each
+state is a class in `state_machine/states/<name>.py` with its behavior in
+`state_machine/states/impl/<name>_impl.py`; import a new one in both `__init__.py` files.
+What's left to write is in each skeleton's TODO comments.
+
 ## Mission config (`mission_config.json`)
 
 The schema is `MissionConfig` in [state_machine/mission_config.py](state_machine/mission_config.py);
@@ -60,11 +104,11 @@ before anything arms. Example configs live in `mission_configs/` and
 | `drone_info` | list of `{id, IP, port}` | Network address of every drone, including this one. |
 | `app_info` | `{ip, port, latitude, longitude}` | Ground-control app address and location. |
 | `mission_type` | `"Prompted"` or `"Automatic"` | Prompted: ARM and the mission command can be typed at the console (or sent by the app). Automatic: wait for the app's commands only. |
-| `flight_directive` | `"Pathed"` or `"RealTimeGen"` | Pathed: fly `flight_path`. RealTimeGen: the planner generates the route; needs the pathfinding planner (`flight/pathfinding/mission_planner.py`, `side_agent.py`), which is being rebuilt. Until those exist, `run.py` stops at startup with a message saying so. |
+| `flight_directive` | `"Pathed"` or `"RealTimeGen"` | Pathed: fly `flight_path`. RealTimeGen: the MVP mission, where drones fly tasks handed out by drone 1. **Tasks aren't implemented yet, so for now the drones arm, take off and land again.** |
 | `flight_path` | `{"<drone id>": [{lat, lon}, ...]}` | Pathed only: each drone's route in order. Every drone in `drones_in_mission` needs a non-empty route. |
-| `mission_field_corners` | 4 × `{lat, lon}` | Field boundary, for RealTimeGen. Check the coordinates in Google Earth before flying. |
+| `mission_field_corners` | 4 × `{lat, lon}` | Field boundary, for RealTimeGen. Not used until the field object exists. Check the coordinates in Google Earth before flying. |
 | `max_flight_height` | float | Maximum altitude, metres. |
-| `mission_altitude_m` | float | Altitude for takeoff, every waypoint leg and the leg home, metres. Above 0 and at most `max_flight_height`. Also sizes the planned photo footprint and is the geolocation fallback when the rangefinder is stale. |
+| `mission_altitude_m` | float | Altitude for takeoff, every waypoint leg and the leg home, metres. Above 0 and at most `max_flight_height`. Also the geolocation fallback when the rangefinder is stale. |
 | `simple_takeoff` | bool | Vertical takeoff. |
 | `real_mode_config`, `sim_mode_config`, `airsim_mode_config` | `{mission_data_path}` | Per-mode settings. `mission_data_path` is currently unused. |
 | `app_opperable`, `start_coord` | | Read but currently unused. |

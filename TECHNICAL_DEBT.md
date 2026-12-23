@@ -9,43 +9,34 @@ tracked as GitHub issues.
 
 ---
 
-## 1. RealTimeGen mission: the pathfinding planner is missing _(issue)_
+## 1. RealTimeGen mission: tasks aren't implemented _(issue)_
 
-The planner and its per-side agent (`flight/pathfinding/mission_planner.py`, `side_agent.py`) were
-removed in the codebase purge and are being rebuilt. Everything else in the RealTimeGen mission is
-still in place and expects them:
+Last year's planner and its states were removed (#94). The MVP states replace them, but most are
+skeletons, so a RealTimeGen mission takes off, enters `AwaitingTask` and lands. What each state
+still needs is in the TODO comments in `state_machine/states/impl/`.
 
-- States: `CalcScanPath`, `Scan`, `DroneShare`, `ExpandNodes`, `EndRun`, `AppShare`, `Recall`
-  (`state_machine/states/impl/*_impl.py`).
-- `Drone.planner` / `Drone.side`, built by `configureField` in `takeoff_impl.py`.
-- Interdrone handlers that stage partner data on `Drone` (`SIDE_JOB`, `CROSS_PAIR_*`,
-  `MINE_RELAY`, `SHARE_PHOTOS`, `FIELD_CHECKSUM`) and their senders (`share_photos`,
-  `send_side_job`, `send_cross_pair_*`, ...), which only the deleted side agent called.
+- **Taskmaker, field and A\*** (#72 to #75, #93). `flight/pathfinding/algorithms/aStar.py` and
+  `cellField/field.py` are early versions that nothing in the state machine uses yet.
+  `lightweight_simulation/` only runs from its own folder (bare sibling imports).
+- **Task messages** (#76, #78, #79, #96). Until they exist, `Scan` logs its results and drops them.
+- **`Center`** (#71, #80). Vision's version is on the branch
+  `State-For-Drones-to-Determine-Exact-Location-Using-Given-Mine-Box`. `center_impl.py` lists what
+  must be fixed before it can fly.
+- **Flight time limit.** Only `PathedFlight` checks `max_flight_time`. `AwaitingTask` must check it
+  once it stops going straight to `Land`.
 
-**Guard.** `FlightSettings.from_mission_config` refuses a RealTimeGen config while the modules in
-`PLANNER_MODULES` (`state_machine/flight_settings.py`) don't exist, so a drone never arms into a
-mission that can't run. The guard switches itself off once those modules exist; keep
-`PLANNER_MODULES` in sync with `configureField`'s imports.
-
-**Interface the existing states call.** The rebuild either provides this or changes the callers:
-
-| Object | Members used |
-|---|---|
-| `make_planner(flight_settings, shape_size_ft, overlap)` | constructor (`configureField`) |
-| planner | `start_if_needed()`, `done()`, `failure`, `route_latlon()`, `route_verified()`, `mine_hash()`, `own_footprint(corners)`, `cell_seen_at(lat, lon)`, `expand_margin(ft)`, `join_latlon(route)`, `check_join_latlon(route)`, `iarc_path(path, buffer_width)`, `latlon_to_local(lat, lon)`, `local_to_latlon(x, y)`, `field_w`, `field_h` |
-| `SideAgent(planner, drone, flight_settings, interdrone)` | `plan()`, `own_photo(corners, mines)`, `failed_photo(lat, lon)`, `mate_busy` |
-
-**Loose ends found while tracing it:**
-- `Drone.pending_cross_pair_mines`, `pending_photo_reports`, `pending_partner_point_a`,
-  `pending_partner_coverage` and `peer_jobs` are filled by interdrone and drained by nothing (the
-  old drain lived in the deleted side agent).
+**Left over from last year's planner**, to remove with its messages in #85:
+- `Drone.planner`, `replan_needed`, `pending_*`, `peer_jobs`, `partner_route*`, `route_joined` and
+  `joined_mine_hash`. Interdrone handlers fill or read them, but no state does.
+- `Drone.mission_path` and `get_mission_iarc_path()`. Nothing fills `mission_path`, so the app's
+  map request always answers "not ready". The taskmaker may want to reuse these.
+- The senders for `SIDE_JOB`, `CROSS_PAIR_*`, `SHARE_PHOTOS` and `FIELD_CHECKSUM`, and
+  `FlightSettings.partner_side_drones`.
 - The POSITION_REPORT stream (`Interdrone.stream_positions`, started in Takeoff's mission branch)
-  is stored on `DroneState.set_live_position` and read by nothing yet. Kept for the planner, but
-  it costs mesh bandwidth meanwhile.
-- `flight/pathfinding/alorithms/aStar.py` (note the directory typo) and `cellField/field.py` are
-  in-progress prototypes that don't import yet (undefined `function` / `cell` annotations;
-  `aStar` also misuses `map` and `heapq`). `lightweight_simulation/` only runs from its own folder
-  (bare sibling imports).
+  is stored on `DroneState.set_live_position` and read by nothing, but costs mesh bandwidth.
+  The taskmaker may want it, to give each drone its nearest task.
+
+`Drone.commandPoint()` has no callers either. It may be useful for continuous movement (#87).
 
 ## 2. Interdrone messaging
 
@@ -138,8 +129,8 @@ log-on-miss done once in the loop; then split the file along those seams.
 
 ## 4. Vision
 
-- `BIGVISIONCLASS.Vision.scan()` (burst capture + vote + geolocation) is not wired into Scan or
-  DroneShare; they do single-shot detection _(issue: with the planner rebuild)_.
+- `BIGVISIONCLASS.Vision.scan()` (burst capture + vote + geolocation) is not wired into Scan,
+  which does single-shot detection _(issue)_.
 - `Vision._cluster` is broken and uncalled (wrong `great_circle` arity; `Detection` has no
   `world_coords`).
 - `vision/common/__init__.py` re-exports `Attitude`, `BoundingBox`, `CameraInfo` and `Coordinate`,
@@ -155,7 +146,7 @@ log-on-miss done once in the loop; then split the file along those seams.
     `FlightSettings.mission_data_path` setter has an empty body).
   - `speed_test_kb_data_size` and `range_test_toggle` (the network tools take their own arguments).
   - `app_opperable` and `start_coord` (read into FlightSettings, used by nothing).
-  - `mission_field_corners` is only for RealTimeGen.
+  - `mission_field_corners` is for RealTimeGen, but nothing uses it until the field object exists (#73).
 - `FlightSettings.__init__` assigns `mission_type` directly, skipping the setter's validation, so
   an invalid value only surfaces as wrong behavior.
 - **Naming** _(issue)_: `SimMode.AIRSIM`, `-a/--airsim`, `airsim_mode_config` and
