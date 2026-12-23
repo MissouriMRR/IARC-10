@@ -4,7 +4,7 @@ import asyncio
 import logging
 import math
 
-import flight.flight_log as flight_log
+from flight import flight_log
 from flight.utils.goto import move_to
 from state_machine.drone import (
     LEG_GROUNDSPEED_M_S,
@@ -64,7 +64,9 @@ async def _capture_and_mark_seen(self: Scan, planner, waypoint) -> None:
     self.drone.last_photo_corners_latlon = None
     camera = self.drone.camera
     if camera is None:
-        logging.warning("drone %d has no camera configured -- skipping photo capture", self.drone.id)
+        logging.warning(
+            "drone %d has no camera configured -- skipping photo capture", self.drone.id
+        )
         return
 
     vehicle = self.drone.vehicle
@@ -126,7 +128,10 @@ async def _capture_and_mark_seen(self: Scan, planner, waypoint) -> None:
 
         attempts += 1
         next_altitude_agl_m = altitude_agl_m + CAMERA_CLIMB_STEP_M
-        if attempts >= MAX_CAMERA_CLIMB_ATTEMPTS or next_altitude_agl_m > self.flight_settings.max_flight_height:
+        if (
+            attempts >= MAX_CAMERA_CLIMB_ATTEMPTS
+            or next_altitude_agl_m > self.flight_settings.max_flight_height
+        ):
             flight_log.event(
                 "photo_coverage_incomplete",
                 waypoint=flight_log.waypoint_brief(waypoint),
@@ -246,7 +251,7 @@ async def run(self: Scan) -> State:
         return DroneShare(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("Scan state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
     finally:
         pass
 

@@ -4,7 +4,7 @@ import asyncio
 import logging
 import math
 
-import flight.flight_log as flight_log
+from flight import flight_log
 from state_machine.states.calc_scan_path import CalcScanPath
 from state_machine.states.drone_share import DroneShare
 from state_machine.states.state import State
@@ -12,7 +12,7 @@ from vision.common.drone_coordinates import DronePose
 
 
 async def _check_photo_latlon(drone, fallback_altitude_m: float) -> tuple[float, float] | None:
-    """"The actual check": runs mine detection and reports the highest-
+    """ "The actual check": runs mine detection and reports the highest-
     confidence find's (lat, lon), or None if nothing was found. Returns
     lat/lon, which is what the planner interface takes.
 
@@ -107,9 +107,11 @@ async def run(self: DroneShare) -> State:
         waypoint = self.drone.last_reached_waypoint
         if waypoint is not None:
             corners = self.drone.last_photo_corners_latlon
-            mine_latlon = await _check_photo_latlon(
-                self.drone, self.flight_settings.mission_altitude_m
-            ) if corners is not None else None
+            mine_latlon = (
+                await _check_photo_latlon(self.drone, self.flight_settings.mission_altitude_m)
+                if corners is not None
+                else None
+            )
             mines = [mine_latlon] if mine_latlon is not None else []
             if mines:
                 flight_log.event("mine_found", waypoint=flight_log.waypoint_brief(waypoint))
@@ -124,7 +126,7 @@ async def run(self: DroneShare) -> State:
         return CalcScanPath(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("DroneShare state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
     finally:
         pass
 

@@ -3,15 +3,15 @@
 import asyncio
 import json
 import logging
+from time import monotonic
 
-from state_machine.states.land import Land
-from state_machine.states.state import State
-from state_machine.states.takeoff import Takeoff
+from state_machine.flight_settings import FlightDirective, SimMode
 from state_machine.interdrone import CMD_MSG, get_input_or
 from state_machine.states.calc_scan_path import CalcScanPath
+from state_machine.states.land import Land
 from state_machine.states.pathed_flight import PathedFlight
-from state_machine.flight_settings import FlightDirective, SimMode
-from time import monotonic
+from state_machine.states.state import State
+from state_machine.states.takeoff import Takeoff
 
 # RPICamera and MrrsimCamera are imported inside the MISSION branch below, not
 # here: importing RPICamera at module level pulls in picamera2, which only
@@ -24,6 +24,7 @@ from time import monotonic
 # it are relative to the repo root, since that is the service WorkingDirectory.
 VISION_CONFIG_PATH = "./vision/config.json"
 AIRSIM_VISION_CONFIG_PATH = "./vision/airsim_config.json"
+
 
 async def run(self: Takeoff) -> State:
     """
@@ -89,30 +90,28 @@ async def run(self: Takeoff) -> State:
                 if self.flight_settings.sim_mode is SimMode.AIRSIM:
                     from vision.Cameras.MrrsimCamera.MrrsimCamera import MrrsimCamera
 
-                    with open(AIRSIM_VISION_CONFIG_PATH) as vision_config_file:
+                    with open(AIRSIM_VISION_CONFIG_PATH) as vision_config_file:  # noqa: ASYNC230
                         vision_config = json.load(vision_config_file)
                     camera = MrrsimCamera(vision_config)
                     camera.initialize_camera()
                 else:
                     from vision.Cameras.RPICamera.RPICamera import RPICamera
 
-                    with open(VISION_CONFIG_PATH) as vision_config_file:
+                    with open(VISION_CONFIG_PATH) as vision_config_file:  # noqa: ASYNC230
                         vision_config = json.load(vision_config_file)
                     camera = RPICamera(vision_config)
                     camera.initialize_camera()
                 self.drone.camera = camera
                 if self.drone.id == 1:
-
                     await self.interdrone.send_start_mission(
                         tuple(self.flight_settings.other_drones_in_mission)
                     )
 
                     while not await self.interdrone.all_mission_start():
-
                         logging.info("Waiting for all drones to start the mission...")
                         await asyncio.sleep(0.1)
                 else:
-                    await self.interdrone.send_start_mission(tuple([1]))
+                    await self.interdrone.send_start_mission(tuple([1]))  # noqa: C409
                 await self.drone.takeoff(self.flight_settings.mission_altitude_m)
                 self.drone.startTime = monotonic()
                 # Stream our measured position to peers (POSITION_REPORT) until Land.
@@ -127,7 +126,6 @@ async def run(self: Takeoff) -> State:
 
             if self.interdrone.get_cmd_msg() == CMD_MSG.TAKEOFF or action_type.lower() == "takeoff":
                 if self.drone.id == 1:
-
                     await self.interdrone.send_takeoff(
                         tuple(self.flight_settings.other_drones_in_mission)
                     )
@@ -152,7 +150,7 @@ async def run(self: Takeoff) -> State:
         return Land(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("Takeoff state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
     finally:
         pass
 
@@ -171,14 +169,16 @@ def configureField(state: Takeoff) -> None:
     while they're missing; keep its PLANNER_MODULES in sync with these imports.
     """
     # Local import: calc_scan_path_impl's footprint constants are the planner's too.
-    from state_machine.states.impl.calc_scan_path_impl import OVERLAP, shape_size_ft
     # Local import: these modules don't exist yet (see above), so importing them at module
     # level would break every run.py start, not just RealTimeGen missions.
     from flight.pathfinding.mission_planner import make_planner
     from flight.pathfinding.side_agent import SideAgent
 
+    from state_machine.states.impl.calc_scan_path_impl import OVERLAP, shape_size_ft
+
     state.drone.planner = make_planner(
         state.flight_settings, shape_size_ft(state.flight_settings.mission_altitude_m), OVERLAP
     )
-    state.drone.side = SideAgent(state.drone.planner, state.drone, state.flight_settings,
-                                 state.interdrone)
+    state.drone.side = SideAgent(
+        state.drone.planner, state.drone, state.flight_settings, state.interdrone
+    )

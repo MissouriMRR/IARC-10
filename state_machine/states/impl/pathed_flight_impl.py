@@ -3,7 +3,7 @@
 import asyncio
 import logging
 
-import flight.flight_log as flight_log
+from flight import flight_log
 from flight.waypoint import Waypoint
 from state_machine.states.land import Land
 from state_machine.states.pathed_flight import PathedFlight
@@ -66,7 +66,9 @@ async def run(self: PathedFlight) -> State:
                 flight_log.event("pathed_time_exceeded", remaining=len(self.drone.waypoints))
                 break
 
-            reached = await self.drone.gotoWaypoint(altitude_m=self.flight_settings.mission_altitude_m)
+            reached = await self.drone.gotoWaypoint(
+                altitude_m=self.flight_settings.mission_altitude_m
+            )
             self.drone.last_reached_waypoint = reached
             _capture_photo(self, reached)
 
@@ -74,7 +76,7 @@ async def run(self: PathedFlight) -> State:
         return Land(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("PathedFlight state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
 
 
 # Setting the run_callable attribute of the PathedFlight class to the run function

@@ -1,5 +1,6 @@
 # Outside Imports
 from __future__ import annotations
+
 import argparse
 import csv
 import json
@@ -21,7 +22,7 @@ def json_to_rows(json_path: Path) -> tuple[list[str], list[dict[str, Any]]]:
     data = payload.get("data", {})
 
     if not isinstance(data, dict):
-        raise ValueError(f"Expected 'data' to be an object in {json_path.name}")
+        raise ValueError(f"Expected 'data' to be an object in {json_path.name}")  # noqa: TRY004
 
     keys = list(data.keys())
     lengths = [len(v) for v in data.values() if isinstance(v, list)]

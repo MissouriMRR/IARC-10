@@ -1,14 +1,15 @@
 # Outside Imports
+import asyncio
+import queue
 from asyncio.events import AbstractEventLoop
 from asyncio.queues import Queue as AsyncQueue
-import queue
-import asyncio
+
+from interdrone_communication.client import Client
 
 # Interdrone Imports
 from interdrone_communication.message_types import Message
 from interdrone_communication.networking_interface import NetworkingInterface
 from interdrone_communication.server import Server
-from interdrone_communication.client import Client
 from state_machine.flight_settings import FlightSettings
 
 

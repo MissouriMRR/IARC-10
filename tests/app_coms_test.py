@@ -38,11 +38,11 @@ _REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_DIR not in sys.path:
     sys.path.insert(0, _REPO_DIR)
 
-from interdrone_communication.json_message_utilities import JsonMessageUtilities  # noqa: E402
-from interdrone_communication.message_types import Message, MessageType  # noqa: E402
-from state_machine.drone import Drone  # noqa: E402
-from state_machine.flight_settings import FlightSettings  # noqa: E402
-from state_machine.interdrone import CMD_MSG, Interdrone  # noqa: E402
+from interdrone_communication.json_message_utilities import JsonMessageUtilities
+from interdrone_communication.message_types import Message, MessageType
+from state_machine.drone import Drone
+from state_machine.flight_settings import FlightSettings
+from state_machine.interdrone import CMD_MSG, Interdrone
 
 APP_ID = 0
 FAKE_APP_PORT = 5050
@@ -72,7 +72,7 @@ class _NoVehicle:
     """Just enough of a dronekit Vehicle for the interdrone handlers to run against."""
 
     armed = False
-    parameters: dict[str, float] = {}
+    parameters: dict[str, float] = {}  # noqa: RUF012
     location = SimpleNamespace(global_relative_frame=SimpleNamespace(lat=0.0, lon=0.0))
 
 

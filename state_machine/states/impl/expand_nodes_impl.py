@@ -3,7 +3,7 @@
 import asyncio
 import logging
 
-import flight.flight_log as flight_log
+from flight import flight_log
 from state_machine.states.end_run import EndRun
 from state_machine.states.expand_nodes import ExpandNodes
 from state_machine.states.state import State
@@ -48,7 +48,7 @@ async def run(self: ExpandNodes) -> State:
         return EndRun(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("ExpandNodes state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
     finally:
         pass
 

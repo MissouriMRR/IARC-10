@@ -1,16 +1,16 @@
 # Outside Imports
-from asyncio.queues import Queue
-from asyncio import StreamReader, StreamWriter
-from dataclasses import dataclass
+import asyncio
 import logging
 import time
-import asyncio
+from asyncio import StreamReader, StreamWriter
+from asyncio.queues import Queue
+from dataclasses import dataclass
+
+from interdrone_communication.json_message_utilities import JsonMessageUtilities
 
 # Interdrone Imports
 from interdrone_communication.message_types import Message, MessageType
-from interdrone_communication.json_message_utilities import JsonMessageUtilities
 from state_machine.flight_settings import FlightSettings
-
 
 # A message that must not be lost is requeued when its socket write fails, after
 # RESEND_BACKOFF_S, doubling up to RESEND_BACKOFF_MAX_S -- and dropped after
@@ -112,7 +112,7 @@ class Client:
                 for finished_task in done:
                     try:
                         finished_task.result()
-                    except Exception:
+                    except Exception:  # noqa: S110
                         pass
             # Create a background task to handle this message (allows for asynchronous messaging)
             client_message_task = asyncio.create_task(self.handle_message(message))
@@ -197,13 +197,11 @@ class Client:
             # Get the connection passed in ip and port
             conn = await self._get_or_create_connection(server_ip, server_port)
 
-            async with (
-                conn.lock
-            ):  # conn.lock is used to reserve the socket so two threads/tasks don't send data at the same time
+            async with conn.lock:  # conn.lock is used to reserve the socket so two threads/tasks don't send data at the same time
                 conn.writer.write((client_message_dump + "\n").encode())
                 await conn.writer.drain()
 
-        except (
+        except (  # noqa: UP041
             asyncio.TimeoutError,
             asyncio.IncompleteReadError,
             # OSError covers ConnectionResetError / BrokenPipeError / ConnectionRefusedError
@@ -291,7 +289,7 @@ class Client:
 
         except Exception as e:
             await self._drop_connection(server_ip, server_port)
-            raise Exception(f"Error connecting to {server_ip}:{server_port}: {str(e)}")
+            raise Exception(f"Error connecting to {server_ip}:{server_port}: {e!s}")  # noqa: TRY002
 
     # Used to get or create a TCP connection to a specific ip and port
     async def _get_or_create_connection(
@@ -331,7 +329,7 @@ class Client:
         try:
             conn.writer.close()
             await asyncio.wait_for(conn.writer.wait_closed(), timeout=1.0)
-        except (OSError, asyncio.TimeoutError):
+        except (TimeoutError, OSError):
             pass
 
     # Drops connections that are closing or have been idle > 30s

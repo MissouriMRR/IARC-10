@@ -4,7 +4,7 @@ import asyncio
 import logging
 import time
 
-import flight.flight_log as flight_log
+from flight import flight_log
 from state_machine.flight_settings import Side
 from state_machine.states.app_share import AppShare
 from state_machine.states.calc_scan_path import CalcScanPath
@@ -101,8 +101,11 @@ async def _join_with_partner(self: EndRun, planner) -> State | None:
                 if timed_out_at is None:
                     joined = planner.check_join_latlon(drone.partner_route)
                     if joined is None and not planner.done():
-                        flight_log.event("end_run_reopened", drone=fs.current_drone_ID,
-                                         reason="halves don't connect")
+                        flight_log.event(
+                            "end_run_reopened",
+                            drone=fs.current_drone_ID,
+                            reason="halves don't connect",
+                        )
                         return CalcScanPath(drone, fs, self.interdrone)
                 else:
                     joined = planner.join_latlon(drone.partner_route)
@@ -117,8 +120,7 @@ async def _join_with_partner(self: EndRun, planner) -> State | None:
             if drone.partner_route_ack_hash == planner.mine_hash() and not side.mate_busy:
                 break
             now = time.monotonic()
-            if sends_chain and (last_chain_sent is None
-                                or now - last_chain_sent >= CHAIN_RESEND_S):
+            if sends_chain and (last_chain_sent is None or now - last_chain_sent >= CHAIN_RESEND_S):
                 await self.interdrone.send_cross_pair_chain(
                     planner.route_latlon(), planner.route_verified(), planner.mine_hash(), partners
                 )
@@ -146,7 +148,8 @@ async def _join_with_partner(self: EndRun, planner) -> State | None:
             logging.error(
                 "drone 1: could not join the partner's route (%s) -- reporting only this"
                 " side's half of the field",
-                "it never arrived complete" if not drone.partner_route_complete
+                "it never arrived complete"
+                if not drone.partner_route_complete
                 else "the two halves don't connect",
             )
     else:
@@ -206,7 +209,7 @@ async def run(self: EndRun) -> State:
         return AppShare(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("EndRun state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
     finally:
         pass
 

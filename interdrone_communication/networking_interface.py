@@ -1,9 +1,9 @@
 # Outside Imports
+import asyncio
+import concurrent.futures
 from asyncio.events import AbstractEventLoop
 from asyncio.queues import Queue
 from asyncio.queues import Queue as AsyncQueue
-import asyncio
-import concurrent.futures
 
 # Interdrone Imports
 from interdrone_communication.message_types import Message

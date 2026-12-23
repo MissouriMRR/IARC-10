@@ -44,7 +44,7 @@ class PiStats:
             s["cpu_temp_c"] = round(temp / 1000, 1)
         if self.has_vcgencmd:
             try:
-                out = subprocess.run(
+                out = subprocess.run(  # noqa: PLW1510
                     ["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=1
                 ).stdout
                 s["throttled"] = out.strip().split("=")[-1]  # "throttled=0x0" -> "0x0"

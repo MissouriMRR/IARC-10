@@ -3,7 +3,6 @@ from math import radians
 import numpy as np
 
 from vision.common.detection import Detection
-from vision.common.image import Image
 from vision.common.drone_coordinates import (
     DronePose,
     GimbalPose,
@@ -11,6 +10,7 @@ from vision.common.drone_coordinates import (
     pixel_to_geocoord_gimbal,
     rotation_matrix,
 )
+from vision.common.image import Image
 
 
 class BaseCamera:

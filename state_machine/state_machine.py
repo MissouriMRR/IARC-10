@@ -5,7 +5,7 @@ import logging
 import time
 from asyncio import Task
 
-import flight.flight_log as flight_log
+from flight import flight_log
 from flight.utils.goto import FlightInterrupted
 from state_machine.drone import Drone
 from state_machine.flight_settings import FlightSettings

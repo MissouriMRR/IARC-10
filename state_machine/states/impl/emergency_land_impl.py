@@ -4,12 +4,12 @@ import asyncio
 import logging
 import time
 
-import flight.flight_log as flight_log
+import dronekit
 
 # state_machine.drone patches the collections aliases dronekit needs on
 # import, so it must come before dronekit.
 import state_machine.drone  # noqa: F401  (imported for its dronekit patch)
-import dronekit
+from flight import flight_log
 from state_machine.states.emergency_land import EmergencyLand
 
 # Modes that are already bringing the vehicle down. RTL counts: if the autopilot

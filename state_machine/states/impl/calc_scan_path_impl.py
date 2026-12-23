@@ -5,7 +5,7 @@ import json
 import logging
 import math
 
-import flight.flight_log as flight_log
+from flight import flight_log
 from flight.waypoint import Waypoint
 from state_machine.states.calc_scan_path import CalcScanPath
 from state_machine.states.end_run import EndRun
@@ -93,7 +93,6 @@ def _flag_no_valid_path(self, reason: str) -> None:
     )
 
 
-
 def _build_waypoints(drone_id: int, places) -> list[Waypoint]:
     """Waypoints for (lat, lon) places, in flying order."""
     return [Waypoint(drone_id, lat, lon, name=f"scan_{i}") for i, (lat, lon) in enumerate(places)]
@@ -168,7 +167,7 @@ async def run(self: CalcScanPath) -> State:
         return Scan(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("CalcScanPath state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
     finally:
         pass
 

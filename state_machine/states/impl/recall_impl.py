@@ -38,7 +38,7 @@ async def run(self: Recall) -> State:
         return Land(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("Recall state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
     finally:
         pass
 

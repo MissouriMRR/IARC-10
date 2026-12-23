@@ -50,7 +50,7 @@ def _stub_hardware():
             sys.modules["cv2"] = cv2_stub
 
     try:
-        import picamera2  # noqa: F401
+        import picamera2
     except ImportError:
         picamera2 = types.ModuleType("picamera2")
         picamera2.MappedArray = None  # replaced per-test below
@@ -84,8 +84,9 @@ def _stub_hardware():
 
 _stub_hardware()
 
-import scan_trigger_test as scan_test  # noqa: E402
-from vision.common.detection import Detection  # noqa: E402
+import scan_trigger_test as scan_test
+
+from vision.common.detection import Detection
 
 IMAGE_SIZE = (640, 480)
 
@@ -176,7 +177,7 @@ def test_run_scan():
 
     files = os.listdir(save_dir)
     check("writes exactly one scan record", len(files) == 1)
-    record = json.load(open(os.path.join(save_dir, files[0])))
+    record = json.load(open(os.path.join(save_dir, files[0])))  # noqa: SIM115
     check("record counts the confirmed detections", record["confirmed_count"] == 1)
     check("record keeps every candidate", len(record["candidates"]) == 3)
     check("record carries the thresholds used", record["thresholds"]["minFrameHits"] == 3)

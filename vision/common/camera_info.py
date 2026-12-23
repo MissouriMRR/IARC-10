@@ -1,7 +1,7 @@
 """Implements a CameraInfo class containing camera information."""
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)

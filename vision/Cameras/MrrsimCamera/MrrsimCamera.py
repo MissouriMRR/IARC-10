@@ -3,10 +3,10 @@ import time
 
 from PIL import Image as PILImage
 
-from vision.common.detection import Detection
-from vision.common.image import Image
-from vision.common.drone_coordinates import GimbalPose
 from vision.Cameras.baseCamera import BaseCamera
+from vision.common.detection import Detection
+from vision.common.drone_coordinates import GimbalPose
+from vision.common.image import Image
 
 # How long capture_image waits for the simulator's next picture before giving up.
 CAPTURE_TIMEOUT_S = 5.0

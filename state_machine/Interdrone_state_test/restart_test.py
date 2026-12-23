@@ -4,7 +4,7 @@ This module contains a test for the cancel and restart functionality of the stat
 
 import asyncio
 import logging
-from typing import Awaitable
+from collections.abc import Awaitable
 
 from state_machine.drone import Drone
 from state_machine.flight_settings import FlightSettings
@@ -50,7 +50,6 @@ class TestState2(State):
 
         logging.info("State2: Exiting atomic section")
         await asyncio.sleep(10)
-        return
 
 
 async def cancel_and_restart_task(

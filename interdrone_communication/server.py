@@ -1,8 +1,7 @@
 # Outside Imports
-from asyncio import Queue
 import asyncio
-from asyncio import StreamReader, StreamWriter
 import time
+from asyncio import Queue, StreamReader, StreamWriter
 
 # Interdrone Imports
 from interdrone_communication.json_message_utilities import JsonMessageUtilities
@@ -159,7 +158,7 @@ class Server:
                 if response_message is not None:
                     await self.client_in_data.put(response_message)
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             print("Client timeout - no data received")
         except asyncio.IncompleteReadError:
             print("Client disconnected before sending complete message")
@@ -177,7 +176,7 @@ class Server:
             try:
                 writer.close()
                 await writer.wait_closed()
-            except (OSError, asyncio.TimeoutError):
+            except (TimeoutError, OSError):
                 # Closing a socket whose peer already vanished raises here; nothing left to do.
                 pass
 

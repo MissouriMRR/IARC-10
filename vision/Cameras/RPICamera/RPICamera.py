@@ -1,17 +1,17 @@
 import numpy as np
-
 from picamera2 import Picamera2
 from picamera2.devices import IMX500
 from picamera2.devices.imx500 import NetworkIntrinsics
 
-from vision.common.detection import Detection
-from vision.common.image import Image
-from vision.common.drone_coordinates import GimbalPose
 from vision.Cameras.baseCamera import BaseCamera
+from vision.common.detection import Detection
+from vision.common.drone_coordinates import GimbalPose
+from vision.common.image import Image
 
 
 class RPICamera(BaseCamera):
-    piCam=None #Singleton Access
+    piCam = None  # Singleton Access
+
     def __init__(self, visionConfig):
         mount_rotation_deg = visionConfig.get("cameraMountRotationDeg", {})
         super().__init__(
@@ -130,7 +130,7 @@ class RPICamera(BaseCamera):
             if score < self.detect_threshold:
                 continue
             cls = int(cls)
-            name = self.labels[cls] if 0 <= cls < len(self.labels) else f"id_{cls}"
+            name = self.labels[cls] if 0 <= cls < len(self.labels) else f"id_{cls}"  # noqa: F841
 
             # The network sees a square crop of the sensor, not the full preview
             # frame, so normalized inference coords cannot be scaled straight

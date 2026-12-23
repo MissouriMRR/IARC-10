@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
 import math
 import random
+from typing import Any
 
 EARTH_RADIUS_M: float = 6_378_137.0  # WGS-84 equatorial radius
 _DEG_TO_M: float = math.pi * EARTH_RADIUS_M / 180.0  # meters per degree of latitude
@@ -151,7 +151,7 @@ class Waypoint:
         return self.__str__()
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "Waypoint":
+    def from_dict(cls, d: dict[str, Any]) -> Waypoint:
         return cls(
             drone_id=d["drone_id"],
             lat=d["lat"],

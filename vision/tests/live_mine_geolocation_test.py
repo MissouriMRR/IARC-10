@@ -46,11 +46,11 @@ for _p in (_IARC_DIR, _VISION_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import dronekit  # noqa: E402
-from PIL import ImageDraw  # noqa: E402
+import dronekit
+from Cameras.RPICamera.RPICamera import RPICamera
+from PIL import ImageDraw
 
-from Cameras.RPICamera.RPICamera import RPICamera  # noqa: E402
-from vision.common.drone_coordinates import DronePose  # noqa: E402
+from vision.common.drone_coordinates import DronePose
 
 DEFAULT_CONFIG_PATH = os.path.join(_TESTS_DIR, "mine_detection_config.json")
 DEFAULT_OUT_DIR = os.path.join(_TESTS_DIR, "geolocation_captures")
@@ -74,7 +74,9 @@ def load_config(path: str) -> dict:
 
 
 def parse_args():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("--config", default=DEFAULT_CONFIG_PATH, help="vision config JSON")
     p.add_argument("--address", default=DEFAULT_ADDRESS, help="flight controller connection string")
     p.add_argument("--baud", type=int, default=DEFAULT_BAUD, help="flight controller baud rate")
@@ -151,7 +153,7 @@ def main():
     loop_start = time.perf_counter()
     try:
         while args.captures is None or count < args.captures:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")  # noqa: DTZ005
 
             drone_pose = drone_pose_from_vehicle(vehicle)
             image = camera.capture_image(only_metadata=False)

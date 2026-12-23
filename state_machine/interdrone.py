@@ -5,29 +5,30 @@ and allows for the cancellation and starting of states based on message data.
 
 # Outside Imports
 import asyncio
-from asyncio import Task
-from collections.abc import Awaitable, Callable
 import logging
-from typing import TYPE_CHECKING
-from typing import Any
-from flight.waypoint import Waypoint
-import flight.flight_log as flight_log
 import queue
 import sys
 import threading
 import time
+from asyncio import Task
+from collections.abc import Awaitable, Callable
+from enum import Enum
+from typing import TYPE_CHECKING, Any
+
+import dronekit
+
+from flight import flight_log
+from flight.waypoint import Waypoint
+from interdrone_communication.message_types import Message, MessageType
 
 # IARC Imports
 from interdrone_communication.networking_interface import NetworkingInterface
-from state_machine.flight_settings import FlightSettings
 
 # state_machine.drone patches the collections aliases dronekit needs on
 # import, so it must come before dronekit.
 from state_machine.drone import CrossPairMineReport, Drone, SharedPhotoReport
-import dronekit
-from interdrone_communication.message_types import Message, MessageType
 from state_machine.drone_state import DroneState
-from enum import Enum
+from state_machine.flight_settings import FlightSettings
 
 if TYPE_CHECKING:
     # If this import is left outside of the TYPE_CHECKING check,
@@ -166,8 +167,8 @@ class Interdrone:
         from interdrone_communication.networking_thread import NetworkingThread
 
         self._current_task: Task | None = None
-        self._current_state: "State | None" = None
-        self._restart_callback: Callable[["State | None"], Awaitable[None]] | None = None
+        self._current_state: State | None = None
+        self._restart_callback: Callable[[State | None], Awaitable[None]] | None = None
         self.flight_settings: FlightSettings = flight_settings
         self.drone: Drone = drone
         # Create drone_states to access state of other drones in the test
@@ -349,8 +350,6 @@ class Interdrone:
 
         self.send(arm_message)
 
-        return
-
     async def send_arm_ack(self) -> None:
         """
         Sends arm_ack message to drone 1.
@@ -364,8 +363,6 @@ class Interdrone:
         )
         self.send(arm_ack_message)
 
-        return
-
     async def send_arm_nack(self) -> None:
         """
         Sends arm_nack message to drone 1.
@@ -378,8 +375,6 @@ class Interdrone:
             data={},
         )
         self.send(arm_nack_message)
-
-        return
 
     async def all_armed(self) -> bool:
         """
@@ -406,8 +401,6 @@ class Interdrone:
 
         self.send(takeoff_message)
 
-        return
-
     async def send_takeoff_ack(self) -> None:
         """
         Sends takeoff_ack message to drone 1
@@ -421,8 +414,6 @@ class Interdrone:
         )
 
         self.send(takeoff_ack_message)
-
-        return
 
     async def all_takeoff(self) -> bool:
         """
@@ -449,8 +440,6 @@ class Interdrone:
 
         self.send(mission_message)
 
-        return
-
     async def send_mission_ack(self) -> None:
         """
         Sends mission_ack message.
@@ -464,8 +453,6 @@ class Interdrone:
         )
 
         self.send(mission_ack_message)
-
-        return
 
     async def all_mission_start(self) -> bool:
         """
@@ -515,8 +502,6 @@ class Interdrone:
                 self.send(new_waypoints_message)
                 state.waypoint_up_to_date = False
 
-        return
-
     # Also used for distributing mines
     async def send_side_job(self, job, drones_to_send_data: tuple[int, ...]) -> None:
         """
@@ -551,8 +536,6 @@ class Interdrone:
             if state is not None:
                 state.waypoint_up_to_date = False
 
-        return
-
     async def report_position(
         self, drones_to_send_data: tuple[int, ...], lat: float, lon: float, alt: float
     ) -> None:
@@ -577,7 +560,6 @@ class Interdrone:
             data={"lat": lat, "lon": lon, "alt": alt},
         )
         self.send(position_message)
-        return
 
     async def send_survey_start(self) -> None:
         """
@@ -596,8 +578,6 @@ class Interdrone:
 
         self.send(survey_message)
 
-        return
-
     async def send_survey_ack(self, drones_to_send_data: tuple[int, ...]) -> None:
         """
         Message ID = 566
@@ -612,8 +592,6 @@ class Interdrone:
         )
 
         self.send(survey_ack_message)
-
-        return
 
     async def send_survey_end(self) -> None:
         """
@@ -631,8 +609,6 @@ class Interdrone:
 
         self.send(survey_end_message)
 
-        return
-
     async def send_survey_end_ack(self, drones_to_send_data: tuple[int, ...]) -> None:
         """
         Message ID = 571
@@ -648,9 +624,9 @@ class Interdrone:
 
         self.send(survey_end_ack_message)
 
-        return
-
-    async def share_photos(self, photos: list[dict[str, Any]], drones_to_send_data: tuple[int, ...]) -> None:
+    async def share_photos(
+        self, photos: list[dict[str, Any]], drones_to_send_data: tuple[int, ...]
+    ) -> None:
         """
         Message ID = 575
         Sends this drone's own photo/mine reports to its side-mate
@@ -673,8 +649,6 @@ class Interdrone:
 
         self.send(photos_message)
 
-        return
-
     async def send_checksum(self, checksum: str, drones_to_send_data: tuple[int, ...]) -> None:
         """
         Message ID = 580
@@ -693,8 +667,6 @@ class Interdrone:
 
         self.send(checksum_message)
 
-        return
-
     async def send_checksum_ack(self, matched: bool, drones_to_send_data: tuple[int, ...]) -> None:
         """
         Message ID = 581
@@ -712,8 +684,6 @@ class Interdrone:
         )
 
         self.send(checksum_ack_message)
-
-        return
 
     async def send_cross_pair_mine_relay(
         self, mine_lat: float, mine_lon: float, relay_id: str, drones_to_send_data: tuple[int, ...]
@@ -737,8 +707,6 @@ class Interdrone:
 
         self.send(mine_relay_message)
 
-        return
-
     async def send_cross_pair_mine_relay_ack(
         self, relay_id: str, drones_to_send_data: tuple[int, ...]
     ) -> None:
@@ -760,9 +728,9 @@ class Interdrone:
 
         self.send(mine_relay_ack_message)
 
-        return
-
-    def _send_data(self, message_id: MessageType, data: dict[str, Any], drones_to_send_data: tuple[int, ...]) -> None:
+    def _send_data(
+        self, message_id: MessageType, data: dict[str, Any], drones_to_send_data: tuple[int, ...]
+    ) -> None:
         self.send(
             Message.create(
                 id=message_id,
@@ -772,14 +740,20 @@ class Interdrone:
             )
         )
 
-    async def send_cross_pair_point_a(self, lat: float, lon: float, drones_to_send_data: tuple[int, ...]) -> None:
+    async def send_cross_pair_point_a(
+        self, lat: float, lon: float, drones_to_send_data: tuple[int, ...]
+    ) -> None:
         """
         Message ID = 604
         This side's point A, from its speaker to the other side's drones,
         which aim their forward gap at it. Streamed (resent as it changes and on a heartbeat), so a lost
         one only leaves the partner briefly aiming at a stale point.
         """
-        self._send_data(MessageType.CROSS_PAIR_POINT_A, {"lat": float(lat), "lon": float(lon)}, drones_to_send_data)
+        self._send_data(
+            MessageType.CROSS_PAIR_POINT_A,
+            {"lat": float(lat), "lon": float(lon)},
+            drones_to_send_data,
+        )
 
     async def send_cross_pair_coverage(
         self, corners: list[tuple[float, float]], drones_to_send_data: tuple[int, ...]
@@ -825,7 +799,9 @@ class Interdrone:
         Drone 1 -> the top side: the routes are joined around these mines; its speaker can
         leave (if its own mine hash still matches).
         """
-        self._send_data(MessageType.CROSS_PAIR_CHAIN_ACK, {"mine_hash": mine_hash}, drones_to_send_data)
+        self._send_data(
+            MessageType.CROSS_PAIR_CHAIN_ACK, {"mine_hash": mine_hash}, drones_to_send_data
+        )
 
     async def send_cross_pair_mine_sync(
         self, mines: list[tuple[float, float]], drones_to_send_data: tuple[int, ...]
@@ -878,8 +854,6 @@ class Interdrone:
 
         self.send(paths_message)
 
-        return
-
     async def push_mission_path(self) -> None:
         """Sends this drone's own current Drone.mission_path to the app
         (SEND_PATHS_TO_APP) -- a no-op for anything but drone 1 (the
@@ -915,9 +889,10 @@ class Interdrone:
 
         self.send(mission_end_message)
 
-        return
-
-    async def send_mission_end_ack(self, drones_to_send_data: tuple[int, ...],) -> None:
+    async def send_mission_end_ack(
+        self,
+        drones_to_send_data: tuple[int, ...],
+    ) -> None:
         """
         Message ID = 586
         Sends mission_end_ack message to the drone that sent the original message
@@ -931,8 +906,6 @@ class Interdrone:
         )
 
         self.send(mission_end_ack_message)
-
-        return
 
     async def send_seen(self, seen: bytes) -> None:
         """
@@ -953,8 +926,6 @@ class Interdrone:
 
         self.send(send_seen_message)
 
-        return
-
     async def send_seen_ack(self, drones_to_send_data: tuple[int, ...]) -> None:
         """
         Message ID = 591
@@ -969,8 +940,6 @@ class Interdrone:
         )
 
         self.send(send_seen_ack_message)
-
-        return
 
     async def send_ground_truth_ack(self) -> None:
         """
@@ -990,8 +959,6 @@ class Interdrone:
         )
 
         self.send(ground_truth_ack_message)
-
-        return
 
     async def distribute_gps_offset(self) -> None:
         """
@@ -1050,8 +1017,6 @@ class Interdrone:
         )
         self.send(distribution_ack_message)
 
-        return
-
     async def send_drone_status(self, drones_to_send_data: tuple[int, ...]) -> None:
         """
         Message ID = 517
@@ -1070,8 +1035,6 @@ class Interdrone:
         )
 
         self.send(drone_status_message)
-
-        return
 
     async def gather_swarm_status(self) -> None:
         """
@@ -1179,8 +1142,6 @@ class Interdrone:
 
         logging.info("Swarm status: %s", drone_status)
         self._send_swarm_status(drone_status)
-
-        return
 
     def _send_swarm_status(self, drone_status: list[dict[str, Any]]) -> None:
         """
@@ -1304,7 +1265,7 @@ class Interdrone:
             logging.critical("%s commanded -- cancelling %s", label, self._current_state.name)
             await self.cancel_state()
 
-            new_state: "State" = state_factory()
+            new_state: State = state_factory()
             await self.restart_state_machine(new_state)
 
             # restart_state_machine only schedules the restart, so confirm the
@@ -1429,9 +1390,11 @@ class Interdrone:
                 # be handled here and gather_swarm_status() still never execute, leaving the
                 # app waiting on a response that was never going to be sent.
                 messages_this_tick: int = 0
-                while messages_this_tick < self.max_messages_per_tick and (
-                    message := self.networking.try_get_server_message(timeout=0.02)
-                ) is not None:
+                while (
+                    messages_this_tick < self.max_messages_per_tick
+                    and (message := self.networking.try_get_server_message(timeout=0.02))
+                    is not None
+                ):
                     messages_this_tick += 1
                     # Adds the new message to its respective message queue
                     self.interdrone_messages.setdefault(message.id, queue.Queue()).put(
@@ -1709,7 +1672,6 @@ class Interdrone:
                                     message.data["alt"],
                                 )
                         case MessageType.REACHED_WAYPOINT_ACK:
-
                             state = self.get_drone_state_from_id(message.sender_id)
                             if state is not None:
                                 state.waypoint_up_to_date = True
@@ -1777,7 +1739,8 @@ class Interdrone:
                                     # copy too, so a dead camera can't be sent back forever.
                                     self.drone.pending_photo_reports.append(
                                         SharedPhotoReport(
-                                            [], [],
+                                            [],
+                                            [],
                                             failed_at=(float(failed_at[0]), float(failed_at[1])),
                                         )
                                     )
@@ -1825,7 +1788,9 @@ class Interdrone:
                                         self.flight_settings.current_drone_ID,
                                         message.sender_id,
                                     )
-                                await self.send_checksum_ack(matched, drones_to_send_data=(message.sender_id,))
+                                await self.send_checksum_ack(
+                                    matched, drones_to_send_data=(message.sender_id,)
+                                )
                         case MessageType.FIELD_CHECKSUM_ACK:
                             if not message.data["matched"]:
                                 logging.warning(
@@ -1867,7 +1832,9 @@ class Interdrone:
                                 message.data["lon"],
                             )
                         case MessageType.CROSS_PAIR_COVERAGE:
-                            self.drone.pending_partner_coverage.append(list(message.data["corners"]))
+                            self.drone.pending_partner_coverage.append(
+                                list(message.data["corners"])
+                            )
                         case MessageType.CROSS_PAIR_CHAIN:
                             # Always kept, even after joining: EndRun drops a join whose
                             # mine hash the partner no longer has.
@@ -1960,7 +1927,7 @@ class Interdrone:
                         case MessageType.SEND_GROUND_TRUTH_COORDS:
                             # If this message isn't addressed to us, only drone 1 (the app's
                             # only connection) should be relaying it on to the real target.
-                            
+
                             if message.drones_to_send_data != (
                                 self.flight_settings.current_drone_ID,
                             ):
@@ -1974,20 +1941,24 @@ class Interdrone:
                                 # TODO Set ardupilot param as well
                                 self.flight_settings.gps_lat_offset = 0.0
                                 self.flight_settings.gps_lon_offset = 0.0
-                                averageCoords=[]
+                                averageCoords = []
                                 for i in range(10):
                                     averageCoords.append(self.drone.currentPosition())
                                     await asyncio.sleep(0.5)
-                                latSum=0
-                                lonSum=0
+                                latSum = 0
+                                lonSum = 0
                                 for i in averageCoords:
-                                    latSum+=i[0]
-                                    lonSum+=i[1]
-                                latAvg=latSum/10
-                                lonAvg=lonSum/10
-                                self.drone._vehicle.parameters["GPS1_LAT_OFS"]=message.data["lat"]-latAvg
-                                self.drone._vehicle.parameters["GPS_LNG_OFS"]=message.data["lon"]-lonAvg
-                                
+                                    latSum += i[0]
+                                    lonSum += i[1]
+                                latAvg = latSum / 10
+                                lonAvg = lonSum / 10
+                                self.drone._vehicle.parameters["GPS1_LAT_OFS"] = (
+                                    message.data["lat"] - latAvg
+                                )
+                                self.drone._vehicle.parameters["GPS_LNG_OFS"] = (
+                                    message.data["lon"] - lonAvg
+                                )
+
                                 await self.send_ground_truth_ack()
                         case MessageType.SEND_GROUND_TRUTH_COORDS_ACK:
                             # Relay to the app if we're drone 1 and this ack arrived over the

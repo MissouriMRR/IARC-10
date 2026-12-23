@@ -52,12 +52,12 @@ except ImportError:  # pragma: no cover - environment guard
         "Install it with:  sudo apt install -y python3-opencv"
     )
 
-from picamera2 import MappedArray  # noqa: E402
-from picamera2.encoders import MJPEGEncoder  # noqa: E402
-from picamera2.outputs import FileOutput  # noqa: E402
+from picamera2 import MappedArray
+from picamera2.encoders import MJPEGEncoder
+from picamera2.outputs import FileOutput
 
-from vision.Cameras.RPICamera.RPICamera import RPICamera  # noqa: E402
-from vision.common.mine_voting import analyze_frames  # noqa: E402
+from vision.Cameras.RPICamera.RPICamera import RPICamera
+from vision.common.mine_voting import analyze_frames
 
 DEFAULT_CONFIG_PATH = os.path.join(_TESTS_DIR, "mine_detection_config.json")
 
@@ -105,7 +105,7 @@ class ScanState:
             self._results = results
             self._scan_number += 1
             self._elapsed_ms = elapsed_ms
-            self._timestamp = datetime.now()
+            self._timestamp = datetime.now()  # noqa: DTZ005
             self._scanning = False
             return self._scan_number
 
@@ -237,10 +237,10 @@ def box_to_pixels(box, frame_w, frame_h):
     """Boxes are already (cx, cy, w, h) in main-stream pixels, the same frame
     this overlay draws into, so just convert to corners and clamp."""
     cx, cy, w, h = (float(v) for v in box)
-    x1 = int(round(cx - w / 2))
-    y1 = int(round(cy - h / 2))
-    x2 = int(round(cx + w / 2))
-    y2 = int(round(cy + h / 2))
+    x1 = int(round(cx - w / 2))  # noqa: RUF046
+    y1 = int(round(cy - h / 2))  # noqa: RUF046
+    x2 = int(round(cx + w / 2))  # noqa: RUF046
+    y2 = int(round(cy + h / 2))  # noqa: RUF046
     x1 = max(0, min(frame_w - 1, x1))
     y1 = max(0, min(frame_h - 1, y1))
     x2 = max(0, min(frame_w - 1, x2))
@@ -350,11 +350,11 @@ def run_scan(cam, config, state, save_dir):
 def save_scan(save_dir, scan_number, results, config, frames_per_scan, elapsed_ms):
     """Write the vote breakdown so false positives can be reviewed later."""
     os.makedirs(save_dir, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")  # noqa: DTZ005
     path = os.path.join(save_dir, f"scan_{scan_number:04d}_{stamp}.json")
     payload = {
         "scan_number": scan_number,
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "timestamp": datetime.now().isoformat(timespec="seconds"),  # noqa: DTZ005
         "elapsed_ms": elapsed_ms,
         "frames_per_scan": frames_per_scan,
         "thresholds": {
@@ -621,7 +621,7 @@ def main():
         cam.picam2.pre_callback = None
         try:
             cam.picam2.stop_encoder()
-        except Exception:
+        except Exception:  # noqa: S110
             pass
         cam.picam2.stop()
         print("Stopped.")

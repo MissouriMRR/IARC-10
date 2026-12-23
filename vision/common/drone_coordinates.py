@@ -1,6 +1,7 @@
-import numpy as np
-from math import sin, cos, tan, radians, degrees
 from dataclasses import dataclass
+from math import cos, degrees, radians, sin, tan
+
+import numpy as np
 
 
 # ######Data classes
