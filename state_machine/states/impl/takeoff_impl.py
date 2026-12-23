@@ -7,7 +7,7 @@ from time import monotonic
 
 from state_machine.flight_settings import FlightDirective, SimMode
 from state_machine.interdrone import CMD_MSG, get_input_or
-from state_machine.states.calc_scan_path import CalcScanPath
+from state_machine.states.awaiting_task import AwaitingTask
 from state_machine.states.land import Land
 from state_machine.states.pathed_flight import PathedFlight
 from state_machine.states.state import State
@@ -38,7 +38,7 @@ async def run(self: Takeoff) -> State:
     State
         Land after a TAKEOFF command (take off, then land). After a MISSION command,
         the mission loop for the config's flight_directive: PathedFlight for Pathed
-        or CalcScanPath for RealTimeGen.
+        or AwaitingTask for RealTimeGen.
 
     Raises
     ------
@@ -72,12 +72,10 @@ async def run(self: Takeoff) -> State:
                         self.interdrone.set_cmd_msg(CMD_MSG.TAKEOFF)
             if self.interdrone.get_cmd_msg() == CMD_MSG.MISSION or action_type.lower() == "mission":
                 # The mission loop is picked here, on the ground, so a directive without
-                # one fails before takeoff. CalcScanPath starts the planner the first time
-                # it runs (planner.start_if_needed) -- no separate "initial" state.
+                # one fails before takeoff.
                 match self.flight_settings.flight_directive:
                     case FlightDirective.REAL_TIME_GEN:
-                        configureField(self)
-                        mission_state = CalcScanPath
+                        mission_state = AwaitingTask
                     case FlightDirective.PATHED:
                         mission_state = PathedFlight
                     case directive:
@@ -122,6 +120,9 @@ async def run(self: Takeoff) -> State:
                     )
                 await asyncio.sleep(5)
 
+                # TODO: Before AwaitingTask, drone 1 waits for a "task complete" message
+                # from drones 2-4, which send it here once they have taken off.
+
                 return mission_state(self.drone, self.flight_settings, self.interdrone)
 
             if self.interdrone.get_cmd_msg() == CMD_MSG.TAKEOFF or action_type.lower() == "takeoff":
@@ -157,28 +158,3 @@ async def run(self: Takeoff) -> State:
 
 # Setting the run_callable attribute of the Takeoff class to the run function
 Takeoff.run_callable = run
-
-
-def configureField(state: Takeoff) -> None:
-    """
-    Builds this drone's copy of its side's planner (Drone.planner) and the agent that drives
-    it (Drone.side) from the mission config. Every drone gets both: a side's drones are equals.
-
-    The planner modules imported below were removed in the codebase purge and are being
-    rebuilt (see TECHNICAL_DEBT.md). FlightSettings.from_mission_config refuses RealTimeGen
-    while they're missing; keep its PLANNER_MODULES in sync with these imports.
-    """
-    # Local import: calc_scan_path_impl's footprint constants are the planner's too.
-    # Local import: these modules don't exist yet (see above), so importing them at module
-    # level would break every run.py start, not just RealTimeGen missions.
-    from flight.pathfinding.mission_planner import make_planner
-    from flight.pathfinding.side_agent import SideAgent
-
-    from state_machine.states.impl.calc_scan_path_impl import OVERLAP, shape_size_ft
-
-    state.drone.planner = make_planner(
-        state.flight_settings, shape_size_ft(state.flight_settings.mission_altitude_m), OVERLAP
-    )
-    state.drone.side = SideAgent(
-        state.drone.planner, state.drone, state.flight_settings, state.interdrone
-    )

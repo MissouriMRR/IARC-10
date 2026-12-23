@@ -22,6 +22,8 @@ async def run(self: Land) -> None:
             self.drone.position_stream.cancel()
             self.drone.position_stream = None
 
+        # TODO: Fly to a landing spot passed into this state instead of home (#81). Keep it
+        # optional: the LAND command and failsafes create this state without one.
         await self.drone.return_to_launch(self.flight_settings.mission_altitude_m)
 
         logging.info("Land state complete.")

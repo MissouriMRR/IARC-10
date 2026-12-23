@@ -5,214 +5,105 @@ import logging
 import math
 
 from flight import flight_log
-from flight.utils.goto import move_to
-from state_machine.drone import (
-    LEG_GROUNDSPEED_M_S,
-    LEG_TOLERANCE_M,
-)
-from state_machine.states.calc_scan_path import CalcScanPath
-from state_machine.states.drone_share import DroneShare
-from state_machine.states.end_run import EndRun
+from flight.waypoint import Waypoint
+from state_machine.states.awaiting_task import AwaitingTask
 from state_machine.states.scan import Scan
 from state_machine.states.state import State
 from vision.common.drone_coordinates import DronePose
 
-# How far to climb between capture attempts when the camera's TRUE footprint
-# (from its real FOV/mount geometry, not the fixed-size rectangle
-# calc_scan_path_impl.shape_size_ft assumed when queuing this waypoint)
-# doesn't fully cover the cell this waypoint was sent to check -- a higher
-# camera sees a wider footprint on the ground.
-CAMERA_CLIMB_STEP_M: float = 0.5
 
-# Safety valve on the climb-retry loop below, independent of
-# FlightSettings.max_flight_height (also enforced, per-attempt): stops a
-# runaway climb if the coverage check can never be satisfied (e.g. a bug, or
-# a waypoint right at the field's edge where no achievable altitude's
-# footprint fully encloses the cell).
-MAX_CAMERA_CLIMB_ATTEMPTS: int = 8
+def _camera_pose(self: Scan) -> DronePose:
+    """The drone's current pose, for working out where image pixels are on the ground.
 
-# How far off the commanded climb altitude counts as "arrived" -- deliberately
-# tight (move_to's own default, ALTITUDE_TOLERANCE_M, is 1.5m and would call a
-# 0.5m climb "arrived" before it had actually climbed).
-_CLIMB_ALTITUDE_TOLERANCE_M: float = 0.15
-
-
-async def _capture_and_mark_seen(self: Scan, planner, waypoint) -> None:
-    """Captures a photo at the drone's current position, computes its TRUE
-    ground footprint from the camera's real FOV/mount geometry (BaseCamera.
-    get_image_corner_coordinates), and records it as coverage on the planner --
-    instead of the fixed-size-rectangle assumption calc_scan_path_impl used
-    to space out waypoints in the first place (shape_size_ft), which is only
-    ever a planning estimate, not what the camera actually saw.
-
-    If that TRUE footprint doesn't fully cover the cell this waypoint was
-    actually sent to check, climbs CAMERA_CLIMB_STEP_M (a higher camera sees
-    a wider footprint) and retries, until it does, or until
-    FlightSettings.max_flight_height or MAX_CAMERA_CLIMB_ATTEMPTS is hit.
-
-    Altitude for the footprint math comes exclusively from
-    self.drone.rangefinder_altitude_agl_m -- the only real AGL source
-    available (GPS/relative-frame altitude is not AGL: it drifts with
-    terrain and takeoff-point error) -- falling back to flight_settings.mission_altitude_m, with
-    a logged warning, if no rangefinder3 reading has arrived yet. That
-    fallback altitude is ONLY ever used for this footprint math, never for
-    flight control.
-
-    Leaves the last footprint on Drone.last_photo_corners_latlon (None if none) --
-    DroneShare relays it to the other side (CROSS_PAIR_COVERAGE) and the side-mate.
+    Altitude comes from self.drone.rangefinder_altitude_agl_m, the only real AGL source
+    (GPS/relative-frame altitude drifts with terrain and takeoff-point error). Falls back
+    to flight_settings.mission_altitude_m, with a logged warning, if there is no fresh
+    rangefinder3 reading. Only for image math, never for flight control.
     """
-    self.drone.last_photo_corners_latlon = None
-    camera = self.drone.camera
-    if camera is None:
-        logging.warning(
-            "drone %d has no camera configured -- skipping photo capture", self.drone.id
-        )
-        return
-
     vehicle = self.drone.vehicle
-
-    attempts = 0
-    while True:
-        image = camera.capture_image(only_metadata=False)
-        if image is None or image.image is None:
-            logging.warning("drone %d: camera capture failed -- skipping photo", self.drone.id)
-            return
-        self.drone.last_captured_image = image
-
-        location = vehicle.location.global_relative_frame
-        attitude = vehicle.attitude
-        altitude_agl_m = self.drone.rangefinder_altitude_agl_m
-        if altitude_agl_m is None:
-            logging.warning(
-                "drone %d: no fresh rangefinder3 reading -- falling back to %.1fm for"
-                " this photo's footprint math",
-                self.drone.id,
-                self.flight_settings.mission_altitude_m,
-            )
-            altitude_agl_m = self.flight_settings.mission_altitude_m
-
-        drone_pose = DronePose(
-            lat=location.lat,
-            lon=location.lon,
-            altitude=altitude_agl_m,
-            # dronekit's Attitude is in radians; DronePose expects degrees.
-            yaw=math.degrees(attitude.yaw),
-            pitch=math.degrees(attitude.pitch),
-            roll=math.degrees(attitude.roll),
+    location = vehicle.location.global_relative_frame
+    attitude = vehicle.attitude
+    altitude_agl_m = self.drone.rangefinder_altitude_agl_m
+    if altitude_agl_m is None:
+        logging.warning(
+            "drone %d: no fresh rangefinder3 reading -- falling back to %.1fm for image math",
+            self.drone.id,
+            self.flight_settings.mission_altitude_m,
         )
+        altitude_agl_m = self.flight_settings.mission_altitude_m
 
-        width, height = image.image.size
-        top_left, top_right, bottom_left, bottom_right = camera.get_image_corner_coordinates(
-            width, height, drone_pose
+    # DroneKit types these as optional, but they are always set once the drone is flying.
+    return DronePose(
+        lat=location.lat,  # pyright: ignore[reportArgumentType]
+        lon=location.lon,  # pyright: ignore[reportArgumentType]
+        altitude=altitude_agl_m,
+        # dronekit's Attitude is in radians; DronePose expects degrees.
+        yaw=math.degrees(attitude.yaw),  # pyright: ignore[reportArgumentType]
+        pitch=math.degrees(attitude.pitch),  # pyright: ignore[reportArgumentType]
+        roll=math.degrees(attitude.roll),  # pyright: ignore[reportArgumentType]
+    )
+
+
+def _capture_footprint(self: Scan) -> list[tuple[float, float]] | None:
+    """Takes a photo and returns the (lat, lon) corners of the ground it covers, from the
+    camera's real FOV/mount geometry. The corners are in order around the edge. None if the
+    photo failed or a corner points above the horizon."""
+    camera = self.drone.camera
+    image = camera.capture_image(only_metadata=False)
+    if image is None or image.image is None:
+        logging.warning("drone %d: camera capture failed -- skipping photo", self.drone.id)
+        return None
+    self.drone.last_captured_image = image
+
+    width, height = image.image.size
+    top_left, top_right, bottom_left, bottom_right = camera.get_image_corner_coordinates(
+        width, height, _camera_pose(self)
+    )
+    if None in (top_left, top_right, bottom_left, bottom_right):
+        logging.warning(
+            "drone %d: a corner ray never reached the ground -- no footprint", self.drone.id
         )
-        if None in (top_left, top_right, bottom_left, bottom_right):
-            logging.warning(
-                "drone %d: a corner ray never reached the ground -- skipping footprint marking",
-                self.drone.id,
-            )
-            return
+        return None
+    # Reordered to go around the rectangle, so the corners form a valid polygon.
+    return [top_left, top_right, bottom_right, bottom_left]
 
-        # get_image_corner_coordinates returns (top_left, top_right,
-        # bottom_left, bottom_right) -- a diagonal-crossing order, not a
-        # perimeter walk. The coverage fill is a simple-polygon test, so the
-        # corners must be reordered to trace the rectangle's actual edges
-        # (top_left, top_right, bottom_right, bottom_left) or the "polygon"
-        # self-intersects and the coverage test is wrong.
-        corners = [top_left, top_right, bottom_right, bottom_left]
-        planner.own_footprint(corners)
-        self.drone.last_photo_corners_latlon = corners
 
-        # None: the waypoint's cell is off the field, so no altitude can cover it.
-        if planner.cell_seen_at(waypoint.lat, waypoint.long) is not False:
-            return
+def _detect_mine(self: Scan) -> tuple[float, float] | None:
+    """Runs mine detection and returns the (lat, lon) of the most confident find, or None.
 
-        attempts += 1
-        next_altitude_agl_m = altitude_agl_m + CAMERA_CLIMB_STEP_M
-        if (
-            attempts >= MAX_CAMERA_CLIMB_ATTEMPTS
-            or next_altitude_agl_m > self.flight_settings.max_flight_height
-        ):
-            flight_log.event(
-                "photo_coverage_incomplete",
-                waypoint=flight_log.waypoint_brief(waypoint),
-                attempts=attempts,
-                altitude_agl_m=altitude_agl_m,
-            )
-            logging.warning(
-                "drone %d: waypoint %d's target cell still not fully covered after"
-                " %d climb(s) -- giving up",
-                self.drone.id,
-                waypoint.waypoint_id,
-                attempts,
-            )
-            return
+    capture_and_detect_mines() takes its own photo, so this isn't the exact frame
+    _capture_footprint used, but the drone is hovering in the same place.
+    """
+    # TODO: Return every mine in view, not just the most confident one.
+    # TODO: Vote over several frames instead of trusting one (useVoting, scanFrames, ... in
+    # vision/config.json). vision.BIGVISIONCLASS.Vision.scan does this but isn't wired in.
+    camera = self.drone.camera
+    detections = camera.capture_and_detect_mines()
+    if not detections:
+        return None
+    best = max(detections, key=lambda d: d.score)
+    px, py, _w, _h = best.box
+    image_width, image_height = best.imageSize
 
-        current = vehicle.location.global_relative_frame
-        target_relative_alt = current.alt + CAMERA_CLIMB_STEP_M
-        flight_log.event(
-            "photo_coverage_climb",
-            waypoint=flight_log.waypoint_brief(waypoint),
-            attempt=attempts,
-            to_relative_alt=target_relative_alt,
+    ground = camera.get_pixel_coordinate(px, py, image_width, image_height, _camera_pose(self))
+    if ground is None:
+        logging.warning(
+            "drone %d: mine detection's pixel ray never reached the ground", self.drone.id
         )
-        await move_to(
-            vehicle,
-            current.lat,
-            current.lon,
-            target_relative_alt,
-            groundspeed=LEG_GROUNDSPEED_M_S,
-            tolerance=LEG_TOLERANCE_M,
-            altitude_tolerance=_CLIMB_ALTITUDE_TOLERANCE_M,
-        )
+    return ground
 
 
 async def run(self: Scan) -> State:
     """
     Implements the run method for the Scan state.
 
-    Flies the next waypoint off self.drone.waypoints (queued by
-    CalcScanPath) and hands off to DroneShare to process/share whatever
-    was photographed there. This is "the goto loop": CalcScanPath -> Scan
-    -> DroneShare -> Scan -> DroneShare -> ... is the actual loop,
-    implemented as a cycle through the state machine (its own
-    `while self.current_state:` already supports this) rather than a
-    Python while-loop inside any one state -- so DroneShare's "process
-    this photo, share it" work is a real, separately-runnable state
-    instead of a step buried inside this one.
-
-    Breaks out of that cycle -- back to CalcScanPath instead of onward to
-    DroneShare -- in two cases, both read from self.drone.replan_needed
-    (see that flag's own docstring on Drone):
-      - it's already set when this state is entered (remote mine/image
-        data arrived while some OTHER waypoint was being flown --
-        strictly between two Scan entries, not asynchronously mid-leg;
-        this state doesn't poll for it during the leg itself);
-      - the queue CalcScanPath left is empty (nothing left to fly this
-        round).
-    DroneShare is the other place this cycle can break to CalcScanPath:
-    if IT finds a mine in the photo it just processed.
-
-    Immediately after reaching the waypoint (see _capture_and_mark_seen), captures a
-    photo and records its TRUE
-    ground footprint on the planner, climbing in 0.5m steps and recapturing
-    until that footprint fully covers the cell this waypoint was sent to
-    check. DroneShare, which runs next, only has photo *processing* left to
-    do (mine detection) -- see its own docstring.
-
-    Also checked at the top of every entry, ahead of even replan_needed:
-    FlightSettings.max_flight_time (see Drone.time_exceeded) -- there's no
-    point starting (or continuing to plan around) another leg once the
-    mission's flight time budget is gone. Breaks straight to EndRun, not
-    CalcScanPath, since there's nothing left to replan for.
+    Flies to self.target, photographs it and looks for mines. Only drones 2-4 are given
+    scan tasks. PARTIAL: the results are logged but not sent to drone 1 yet.
 
     Returns
     -------
-    EndRun : State
-        If the flight time budget has been exceeded.
-    DroneShare : State
-        After flying one waypoint, to process/share what was seen there.
-    CalcScanPath : State
-        If a replan is already needed, or nothing is queued.
+    AwaitingTask : State
+        To get the next task.
 
     Raises
     ------
@@ -222,38 +113,30 @@ async def run(self: Scan) -> State:
     try:
         logging.info("Scan state running")
 
-        if self.drone.time_exceeded(self.flight_settings.max_flight_time):
-            flight_log.event("scan_time_exceeded")
-            return EndRun(self.drone, self.flight_settings, self.interdrone)
-
-        if self.drone.replan_needed is not None or not self.drone.waypoints:
-            # An empty queue with nothing to replan around yet (waiting on the
-            # other side's point A or the side-mate's photos) bounces straight back to
-            # CalcScanPath with no other await in between -- across two
-            # concurrently-running drones sharing one event loop, that is
-            # a tight loop with no suspension point, which starves every
-            # OTHER drone's task (including the very interdrone_loop that
-            # would deliver the message this drone is waiting on). A
-            # single real drone process never notices this (nothing else
-            # is competing for its event loop); asyncio.sleep(0) costs it
-            # nothing and fixes the concurrent-drones-in-one-process case.
-            await asyncio.sleep(0)
-            return CalcScanPath(self.drone, self.flight_settings, self.interdrone)
-
+        lat, lon = self.target
+        self.drone.resetWaypoints([Waypoint(self.drone.id, lat, lon, name="scan")])
         reached = await self.drone.gotoWaypoint(altitude_m=self.flight_settings.mission_altitude_m)
         self.drone.last_reached_waypoint = reached
         flight_log.event("scan_waypoint_reached", waypoint=flight_log.waypoint_brief(reached))
 
-        # Records the photo's real footprint on this drone's planner, climbing to retry
-        # while it misses the waypoint's square; DroneShare then applies the photo.
-        await _capture_and_mark_seen(self, self.drone.planner, reached)
+        if self.drone.camera is None:
+            logging.warning("drone %d has no camera configured -- skipping scan", self.drone.id)
+            return AwaitingTask(self.drone, self.flight_settings, self.interdrone)
 
-        return DroneShare(self.drone, self.flight_settings, self.interdrone)
+        # TODO: Check that the photo covers the whole area this task was for. Last year's
+        # version climbed 0.5 m and retook the photo until it did, up to 8 times and never
+        # above flight_settings.max_flight_height.
+        corners = _capture_footprint(self)
+        mine = _detect_mine(self) if corners is not None else None
+        flight_log.event("scan_result", corners=corners, mine=mine)
+
+        # TODO: Send the corners and mines to drone 1 in an "image" message (#76), including
+        # when the photo failed, so the taskmaker knows to hand the task out again.
+
+        return AwaitingTask(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("Scan state canceled")
         raise ex  # noqa: TRY201
-    finally:
-        pass
 
 
 # Setting the run_callable attribute of the Scan class to the run function
