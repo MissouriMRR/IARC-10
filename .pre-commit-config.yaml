@@ -1,0 +1,49 @@
+# pre-commit.ci runs these hooks on pull requests as well.
+ci:
+  # basedpyright needs the project's dependencies, which pre-commit.ci does not install.
+  # GitHub Actions runs it instead (see .github/workflows/lint.yml).
+  skip: [basedpyright]
+  # Its default commit messages would fail gitlint.
+  autofix_prs: false
+  autoupdate_commit_msg: "[hotfix] Update pre-commit hooks"
+
+default_install_hook_types:
+  - pre-commit
+  - commit-msg
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-json
+      - id: check-xml
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+        exclude: ^\.basedpyright/baseline\.json$ # generated without a final newline
+      - id: no-commit-to-branch
+        args: ["--branch=develop"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    # Ruff version.
+    rev: v0.16.3
+    hooks:
+      # Run the linter.
+      - id: ruff-check
+      # Run the formatter.
+      - id: ruff-format
+
+  - repo: https://github.com/DetachHead/basedpyright-pre-commit-mirror
+    rev: 1.39.10 # or whatever the latest version is at the time
+    hooks:
+      - id: basedpyright
+
+  - repo: https://github.com/jorisroovers/gitlint
+    rev: v0.19.1
+    hooks:
+      - id: gitlint
+        stages: [commit-msg]

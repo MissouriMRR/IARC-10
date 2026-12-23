@@ -24,6 +24,27 @@ Logs go to `Logs/<run_id>/drone_<id>.log` (text) and `drone_<id>.jsonl` (events,
 5 Hz position samples). Set `FLIGHT_LOG_RUN` to the same value on every drone to share one
 run directory.
 
+## Code checks
+
+Install the development tools and the Git hooks once per clone:
+
+```
+uv sync --dev
+uv run prek install
+```
+
+The hooks then run on every commit; `uv run prek run --all-files` runs them by hand. GitHub
+Actions runs the same linters on every pull request:
+
+- `lint.yml`: `ruff check`, `ruff format --check` and `basedpyright`.
+- `commitlint.yml`: `gitlint`. Commit titles must look like `[#42] Fix flaky camera test` (or
+  `[hotfix] ...`) and be 10 to 72 characters long. On Windows gitlint runs from the commit hook,
+  but `uv run gitlint` isn't available.
+
+Errors that predate these checks are recorded as `# noqa` comments (ruff) and in
+`.basedpyright/baseline.json` (basedpyright), so only new ones fail. When you fix a recorded type
+error, commit the updated baseline.
+
 ## Mission config (`mission_config.json`)
 
 The schema is `MissionConfig` in [state_machine/mission_config.py](state_machine/mission_config.py);

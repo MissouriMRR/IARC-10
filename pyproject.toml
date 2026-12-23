@@ -30,3 +30,39 @@ dronekit = { index = "missourimrr" }
 name = "missourimrr"
 url = "https://missourimrr.github.io/pypi-index/simple"
 explicit = true
+
+# gitlint's `sh` dependency can't be built on Windows. Declaring its metadata lets uv resolve
+# the lockfile there without building it.
+[[tool.uv.dependency-metadata]]
+name = "sh"
+version = "1.14.3"
+requires-dist = []
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.39.10",
+    # gitlint cannot be installed on Windows (its `sh` dependency is Unix-only).
+    "gitlint>=0.19.1; sys_platform != 'win32'",
+    "prek>=0.4.14",
+    "ruff>=0.16.3",
+]
+
+[tool.basedpyright]
+typeCheckingMode = "recommended"
+# Otherwise inferred from whichever python is first on PATH.
+pythonVersion = "3.13"
+# If uv is being used, this should match where uv creates the virtual environment
+venvPath = "."
+venv = ".venv"
+reportUnusedCallResult = false
+reportMissingTypeStubs = false
+reportAny = false
+reportUnknownMemberType = false
+reportUnknownArgumentType = false
+reportUnknownVariableType = false
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+ignore = ["BLE001", "LOG015"]
