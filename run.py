@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Main runnable file for the codebase: one process per drone.
 
