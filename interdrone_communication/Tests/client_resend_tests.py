@@ -38,10 +38,12 @@ class TestResend(unittest.IsolatedAsyncioTestCase):
         # Refuse instantly: Windows takes 2 s to refuse a connection to a closed local port.
         self.up: set[int] = set()
         self.attempts: list[int] = []
+        self.connect_delay: float = 0.0
         real_open = asyncio.open_connection
 
         async def open_connection(ip: str, port: int) -> tuple[StreamReader, StreamWriter]:
             self.attempts.append(port)
+            await asyncio.sleep(self.connect_delay)
             if port not in self.up:
                 raise ConnectionRefusedError
             return await real_open(ip, port)
@@ -83,6 +85,11 @@ class TestResend(unittest.IsolatedAsyncioTestCase):
         self.queue.put_nowait(Message.create(message_id, to, 1, {}))
         await asyncio.sleep(0.03)
 
+    async def wait_for_received(self, drone_id: int, count: int) -> None:
+        async with asyncio.timeout(5):
+            while len(self.received[drone_id]) < count:
+                await asyncio.sleep(0.01)
+
     async def test_delivered_once_when_drone_comes_back(self):
         await self.bring_up(2)
         await self.send(MessageType.EMERGENCY_LAND)
@@ -94,6 +101,7 @@ class TestResend(unittest.IsolatedAsyncioTestCase):
     async def test_message_after_drone_closes_connection_is_not_lost(self):
         await self.bring_up(2)
         await self.send(MessageType.ARM, (2,))
+        await self.wait_for_received(2, 1)
         # The drone's program exits, which closes its end of the open connection
         self.up.clear()
         for connection in self.connections:
@@ -135,6 +143,57 @@ class TestResend(unittest.IsolatedAsyncioTestCase):
                 await self.bring_up(drone_id)
                 await asyncio.sleep(0.3)
                 self.assertEqual(self.received[drone_id], expected)
+
+    async def test_newer_command_cancels_first_send_still_connecting(self):
+        await self.bring_up(2)
+        self.connect_delay = 0.1
+        await self.send(MessageType.ARM, (2,))
+        await self.send(MessageType.DISARM, (2,))
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.received[2], [MessageType.DISARM])
+        self.assertEqual(self.attempts.count(self.ports[2]), 1)
+
+    async def test_dead_peer_gets_one_resend_task(self):
+        for _ in range(20):
+            self.queue.put_nowait(Message.create(MessageType.ARM_ACK, (2,), 1, {}))
+        async with asyncio.timeout(5):
+            while self.attempts.count(self.ports[2]) < 5:
+                await asyncio.sleep(0.01)
+        self.assertEqual(len(self.client._resend_tasks), 1)  # pyright: ignore[reportPrivateUsage]
+        await self.bring_up(2)
+        await self.wait_for_received(2, 20)
+        await asyncio.sleep(0.1)
+        self.assertEqual(self.received[2], [MessageType.ARM_ACK] * 20)
+        self.assertEqual(len(self.connections), 1)
+        self.assertFalse(self.client._resend_tasks)  # pyright: ignore[reportPrivateUsage]
+
+    async def test_dropping_a_failed_connection_keeps_its_replacement(self):
+        await self.bring_up(2)
+        await self.send(MessageType.ARM, (2,))
+        await self.wait_for_received(2, 1)
+        key = ("127.0.0.1", self.ports[2])
+        old = self.client.connection_pool.pop(key)
+        await self.send(MessageType.ARM, (2,))
+        await self.wait_for_received(2, 2)
+        new = self.client.connection_pool[key]
+        await self.client._drop_connection(*key, old)  # pyright: ignore[reportPrivateUsage]
+        self.assertTrue(old.writer.is_closing())
+        self.assertIs(self.client.connection_pool[key], new)
+        self.assertFalse(new.writer.is_closing())
+
+    async def test_connection_closed_by_peer_is_closed_on_reconnect(self):
+        await self.bring_up(2)
+        await self.send(MessageType.ARM, (2,))
+        await self.wait_for_received(2, 1)
+        old = self.client.connection_pool[("127.0.0.1", self.ports[2])]
+        self.connections[0].close()
+        async with asyncio.timeout(5):
+            while not old.reader.at_eof():
+                await asyncio.sleep(0.01)
+        await self.send(MessageType.ARM, (2,))
+        await self.wait_for_received(2, 2)
+        self.assertTrue(old.writer.is_closing())
+        self.assertEqual(self.received[2], [MessageType.ARM, MessageType.ARM])
 
     async def test_unexpected_send_error_is_logged(self):
         with (
