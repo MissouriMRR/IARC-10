@@ -52,6 +52,7 @@ class TestResend(unittest.IsolatedAsyncioTestCase):
 
         self.ports: dict[int, int] = {drone_id: _free_port() for drone_id in (2, 3, 4)}
         self.received: dict[int, list[MessageType]] = {2: [], 3: [], 4: []}
+        self.connections: list[StreamWriter] = []
         self.queue: asyncio.Queue[Message] = asyncio.Queue()
         settings = SimpleNamespace(
             current_drone_ID=1,
@@ -69,6 +70,7 @@ class TestResend(unittest.IsolatedAsyncioTestCase):
 
     async def bring_up(self, drone_id: int) -> None:
         async def serve(reader: StreamReader, writer: StreamWriter) -> None:
+            self.connections.append(writer)
             while line := await reader.readline():
                 self.received[drone_id].append(MessageType(json.loads(line)["id"]))
             writer.close()
@@ -88,6 +90,19 @@ class TestResend(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.3)
         self.assertEqual(self.received[2], [MessageType.EMERGENCY_LAND])
         self.assertEqual(self.received[3], [MessageType.EMERGENCY_LAND])
+
+    async def test_message_after_drone_closes_connection_is_not_lost(self):
+        await self.bring_up(2)
+        await self.send(MessageType.ARM, (2,))
+        # The drone's program exits, which closes its end of the open connection
+        self.up.clear()
+        for connection in self.connections:
+            connection.close()
+        await asyncio.sleep(0.03)
+        await self.send(MessageType.EMERGENCY_LAND, (2,))
+        self.up.add(self.ports[2])
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.received[2], [MessageType.ARM, MessageType.EMERGENCY_LAND])
 
     async def test_retries_do_not_multiply(self):
         await self.send(MessageType.EMERGENCY_LAND)
