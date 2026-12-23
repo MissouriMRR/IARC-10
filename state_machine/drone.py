@@ -30,7 +30,7 @@ WAIT_FOR_USER_INPUT: bool = os.environ.get("WAIT_FOR_USER_INPUT", "0") not in (
     "",
 )
 
-# Groundspeed for every waypoint leg (gotoWaypoint, recall, return_to_launch).
+# Groundspeed for every waypoint leg (gotoWaypoint, return_to_launch).
 LEG_GROUNDSPEED_M_S: float = 2.0
 
 # The vehicle flies to LEG_TOLERANCE_M whenever it can
@@ -90,8 +90,6 @@ class Drone:
         The queue gotoWaypoint() flies, head first.
     startTime : float | None
         time.monotonic() at mission takeoff; used by time_exceeded().
-    planner, side
-        The side's mission planner and the agent driving it (set at Takeoff).
     camera
         The configured camera (set at Takeoff), or None.
     rangefinder_altitude_agl_m : float | None
@@ -100,8 +98,8 @@ class Drone:
         The reported route as (lat, lon) points.
 
     The remaining attributes are mission bookkeeping (data staged by
-    interdrone for the planner, and route-join state for EndRun); see the
-    comments in __init__.
+    interdrone for last year's planner, to be removed with its messages in #85);
+    see the comments in __init__.
 
     Methods
     -------
@@ -119,8 +117,6 @@ class Drone:
         Fly to the head of the waypoint queue and return that waypoint.
     commandPoint(lat, long, altitude, groundspeed=None, force=False)
         Command a target location without waiting to arrive.
-    recall(altitude_m)
-        Fly to the nearest field edge.
     return_to_launch(altitude_m)
         Fly home at mission altitude, then land in LAND mode.
     close()
@@ -144,9 +140,9 @@ class Drone:
         self.id = id
         self.waypoints = []
         # Reason string set by interdrone when new data may invalidate the queued
-        # waypoints; cleared once CalcScanPath replans.
+        # waypoints. Nothing reads it any more (#85).
         self.replan_needed: str | None = None
-        # The waypoint Scan last reached, for DroneShare.
+        # The waypoint Scan or PathedFlight last reached.
         self.last_reached_waypoint: Waypoint | None = None
         self.startTime: float | None = None
         # Last speed sent to the autopilot, so commandPoint can skip re-sending it.
@@ -157,25 +153,21 @@ class Drone:
         self._rangefinder_updated_at: float | None = None
         # Set by Takeoff (mission branch).
         self.camera: Any = None
-        # Latest capture and its ground footprint (None if the capture failed), for DroneShare.
+        # Latest photo from Scan or PathedFlight.
         self.last_captured_image: Any = None
-        self.last_photo_corners_latlon: list[tuple[float, float]] | None = None
-        # The reported route as (lat, lon) points. On drone 1 in a two-sided mission,
-        # EndRun replaces it with the joined full-field route.
+        # The reported route as (lat, lon) points. Nothing fills it until the taskmaker exists.
         self.mission_path: list[tuple[float, float]] = []
-        # Side planner and its agent, built by Takeoff's configureField.
+        # Everything from here to partner_route_ack_hash belongs to last year's two-sided
+        # planner. Only interdrone still uses it; remove it with those messages (#85).
         self.planner = None
-        self.side = None
-        # Staged by interdrone, applied by the side agent on its next planning pass:
+        # Staged by interdrone:
         self.pending_cross_pair_mines: list[CrossPairMineReport] = []
         self.pending_photo_reports: list[SharedPhotoReport] = []
         self.pending_partner_point_a: tuple[float, float] | None = None
         self.pending_partner_coverage: list[list[tuple[float, float]]] = []
         # Latest SIDE_JOB announced by each other drone, by sender id.
         self.peer_jobs: dict[int, Any] = {}
-        # The planner found no route at all (distinct from a finished scan).
-        self.no_valid_path_found: bool = False
-        # Route join (EndRun, two-sided missions). Drone 1: the partner's route.
+        # Route join. Drone 1: the partner's route.
         self.partner_route: list[tuple[float, float]] | None = None
         self.partner_route_complete: bool = False
         self.partner_route_mine_hash: str | None = None
@@ -186,8 +178,6 @@ class Drone:
         self.partner_route_ack_hash: str | None = None
         # POSITION_REPORT task, started by Takeoff and cancelled by Land.
         self.position_stream = None
-        # Drone 1: only this side's half was reported (partner route missing or disjoint).
-        self.reported_half_route: bool = False
         # TODO: add reference to mine and path data classes
 
     @property
@@ -471,30 +461,3 @@ class Drone:
                 del self.waypoints[i]
                 break
         return curWaypoint
-
-    async def recall(self, altitude_m: float) -> None:
-        """Fly to the nearest field edge at altitude_m (the mission altitude), before Land returns home.
-
-        No-op if this drone has no planner."""
-        planner = self.planner
-        if planner is None:
-            return
-        lat, lon = self.currentPosition()
-        x, y = planner.latlon_to_local(lat, lon)
-        w, h = planner.field_w, planner.field_h
-        # (distance to the edge, the point on it) for left, right, bottom, top.
-        _dist, (target_x, target_y) = min(
-            (x, (0.0, y)),
-            (w - x, (w, y)),
-            (y, (x, 0.0)),
-            (h - y, (x, h)),
-            key=lambda edge: edge[0],
-        )
-        target_lat, target_lon = planner.local_to_latlon(target_x, target_y)
-        self.commandPoint(target_lat, target_lon, altitude_m, groundspeed=LEG_GROUNDSPEED_M_S)
-        target = (target_lat, target_lon)
-        while (
-            segment_distance(self.currentPosition(), self.currentPosition(), target, target)
-            > LEG_TOLERANCE_M
-        ):
-            await asyncio.sleep(0.5)

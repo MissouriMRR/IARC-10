@@ -1,7 +1,6 @@
 """Class to contain setters, getters & parameters for current flight"""
 
 import argparse
-import importlib.util
 import logging
 from asyncio import Event
 from enum import Enum
@@ -13,14 +12,6 @@ from state_machine.mission_config import MissionConfig, SimModeConfig
 DEFAULT_RUN_TITLE: Final[str] = "IARC Test Flight"
 DEFAULT_RUN_DESCRIPTION: Final[str] = "Test flight for IARC 2026"
 DEFAULT_CONFIG_PATH: Final[str] = "mission_config.json"
-
-# The pathfinding planner modules RealTimeGen needs: exactly what Takeoff's
-# configureField imports (keep the two in sync). They were removed in the codebase
-# purge and are being rebuilt; from_mission_config refuses RealTimeGen until they exist.
-PLANNER_MODULES: Final[tuple[str, ...]] = (
-    "flight.pathfinding.mission_planner",
-    "flight.pathfinding.side_agent",
-)
 
 
 class SimMode(Enum):
@@ -40,7 +31,7 @@ class FlightDirective(Enum):
     """
 
     PATHED = "Pathed"  # fly each drone's route from the mission config's flight_path
-    REAL_TIME_GEN = "RealTimeGen"  # the planner generates the route during the mission
+    REAL_TIME_GEN = "RealTimeGen"  # drones fly tasks handed out during the mission
 
 
 def _check_flight_path(flight_path: object, drone_ids: list[int]) -> None:
@@ -374,18 +365,6 @@ class FlightSettings:
                 f"flight_directive must be one of {[d.value for d in FlightDirective]},"
                 f" not {config['flight_directive']!r}"
             ) from None
-
-        # RealTimeGen needs the pathfinding planner modules that Takeoff's configureField
-        # imports. Without this check a missing planner is only found after the drone has
-        # armed. Once those modules exist the check passes on its own.
-        if flight_directive is FlightDirective.REAL_TIME_GEN:
-            missing = [m for m in PLANNER_MODULES if importlib.util.find_spec(m) is None]
-            if missing:
-                raise ValueError(
-                    f"flight_directive RealTimeGen needs the pathfinding planner modules"
-                    f" {missing}, which don't exist (see TECHNICAL_DEBT.md)."
-                    ' Use "Pathed" with a flight_path for now. If you believe RealTimeGen is ready to fly disable this check in flight_settings.py'
-                )
 
         # Optional: only Pathed missions fly a flight_path.
         flight_path = config.get("flight_path") or None
