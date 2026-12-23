@@ -169,7 +169,6 @@ class DroneState:
         Placeholder for logic that synchronizes local state
         with incoming data from drone.
         """
-        pass
 
     def clear_waypoints(self):
         """

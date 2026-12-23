@@ -2,7 +2,7 @@
 Integration test for RPICamera mine detection.
 Requires the physical IMX500 camera and the model files from mine_detection_config.json.
 Run from the vision/ directory so relative model paths resolve correctly.
-"""
+"""  # noqa: N999
 
 import json
 import os
@@ -16,13 +16,12 @@ for _p in (_IARC_DIR, _VISION_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from vision.Cameras.RPICamera.RPICamera import RPICamera  # noqa: E402
+from vision.Cameras.RPICamera.RPICamera import RPICamera
 
 CONFIG_PATH = os.path.join(_TESTS_DIR, "mine_detection_config.json")
 
 
 class TestRPICameraMineDetection(unittest.TestCase):
-
     @classmethod
     def setUpClass(cls):
         with open(CONFIG_PATH) as f:

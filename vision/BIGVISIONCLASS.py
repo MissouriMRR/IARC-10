@@ -1,17 +1,19 @@
-from vision.common.image import Image
-from vision.common.detection import Detection
+import json
+import os
+from datetime import datetime
+from math import acos, degrees, sin
+
+from PIL import ImageDraw
+
 from vision.Cameras.baseCamera import BaseCamera
-from math import sin, acos, degrees
+from vision.common.detection import Detection
 from vision.common.drone_coordinates import DronePose
+from vision.common.image import Image
 from vision.common.mine import Mine
 
 # The vote lives in vision.common.mine_voting so it stays importable without
 # dronekit/picamera2 -- the tests and the offline tooling depend on that.
 from vision.common.mine_voting import analyze_frames, vote_on_frames  # noqa: F401
-import os
-from datetime import datetime
-from PIL import ImageDraw
-import json
 
 
 # haversine
@@ -60,7 +62,7 @@ class Vision:
         print("Saving image...")
         directory = s.visionConfig["pathToPics"]
         os.makedirs(directory, exist_ok=True)
-        image_name = f"image_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        image_name = f"image_{datetime.now().strftime('%Y%m%d_%H%M%S')}"  # noqa: DTZ005
 
         print("Drawing boxes...")
 
@@ -79,7 +81,7 @@ class Vision:
         print("Saving detections...")
         directory = s.visionConfig["pathToDetections"]
         os.makedirs(directory, exist_ok=True)
-        file_name = f"detections_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        file_name = f"detections_{datetime.now().strftime('%Y%m%d_%H%M%S')}"  # noqa: DTZ005
         # One file per capture holding every detection, rather than reopening
         # the same path per detection and keeping only the last.
         data = [
@@ -105,13 +107,10 @@ class Vision:
         if the a mine is found with world coordinates within some
         threshold euclidean distance
         """
-        mines_to_remove = (
-            []
-        )  # list of mines to remove from mine list after checking all mines to check (to avoid deleting mines while iterating through the list)
+        mines_to_remove = []  # list of mines to remove from mine list after checking all mines to check (to avoid deleting mines while iterating through the list)
         # this will assume mine coordinates are in lat/lon FOR NOW
         # they are not in this format, they are still just boxes
         for mine_to_check in mines_to_check:
-
             for comparison_index in range(len(self.mine_list) - len(mines_to_check)):
                 if (
                     great_circle(

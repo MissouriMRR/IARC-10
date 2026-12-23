@@ -31,8 +31,8 @@ for _p in (_IARC_DIR, _VISION_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from vision.Cameras.RPICamera.RPICamera import RPICamera  # noqa: E402
-from vision.common.mine_voting import vote_on_frames  # noqa: E402
+from vision.Cameras.RPICamera.RPICamera import RPICamera
+from vision.common.mine_voting import vote_on_frames
 
 DEFAULT_CONFIG_PATH = os.path.join(_TESTS_DIR, "mine_detection_config.json")
 
@@ -145,7 +145,7 @@ def main():
     summarize("vote (CPU)    ", vote_times)
     summarize(f"per {frames_per_scan}-frame scan", scan_times)
 
-    print(f"\n--- detections ---")
+    print("\n--- detections ---")
     print(
         f"raw (all frames, >= {cam.detect_threshold} conf): "
         f"{sum(raw_counts)} total, {statistics.mean(raw_counts):.2f} per scan"

@@ -27,5 +27,3 @@ The following pre-processing was applied to each image:
 The following augmentation was applied to create 3 versions of each source image:
 * Random Gaussian blur of between 0 and 1.5 pixels
 * Salt and pepper noise was applied to 1.76 percent of pixels
-
-

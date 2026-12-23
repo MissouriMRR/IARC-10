@@ -164,8 +164,7 @@ async def move_to(
     while True:
         if drone.mode.name != "GUIDED" or not drone.armed:
             raise FlightInterrupted(
-                f"autopilot left our control mid-leg "
-                f"(mode={drone.mode.name}, armed={drone.armed})"
+                f"autopilot left our control mid-leg (mode={drone.mode.name}, armed={drone.armed})"
             )
         position: dronekit.LocationGlobalRelative = drone.location.global_relative_frame
 

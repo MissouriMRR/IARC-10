@@ -3,10 +3,10 @@
 import asyncio
 import logging
 
-import flight.flight_log as flight_log
-from state_machine.states.state import State
+from flight import flight_log
 from state_machine.states.app_share import AppShare
 from state_machine.states.recall import Recall
+from state_machine.states.state import State
 
 
 async def run(self: AppShare) -> State:
@@ -54,7 +54,7 @@ async def run(self: AppShare) -> State:
         return Recall(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("AppShare state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
     finally:
         pass
 

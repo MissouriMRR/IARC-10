@@ -140,33 +140,65 @@ def merge_duplicates(detections, radius=1.0):
     keep = []
     for cls, score, (x, y, w, h) in sorted(detections, key=lambda d: -d[1]):
         cx, cy = x + w / 2, y + h / 2
-        if not any(k[0] == cls and np.hypot(cx - (kx + kw / 2), cy - (ky + kh / 2)) < radius * max(kw, kh)
-                   for k in keep for kx, ky, kw, kh in [k[2]]):
+        if not any(
+            k[0] == cls and np.hypot(cx - (kx + kw / 2), cy - (ky + kh / 2)) < radius * max(kw, kh)
+            for k in keep
+            for kx, ky, kw, kh in [k[2]]
+        ):
             keep.append((cls, score, (x, y, w, h)))
     return keep
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--model", default="network.rpk")
     parser.add_argument("--labels", default="labels.txt")
     parser.add_argument("--threshold", type=float, default=0.4)
     parser.add_argument("--fps", type=int, default=15)
-    parser.add_argument("--stream", action="store_true", help="serve live video with boxes on --port")
+    parser.add_argument(
+        "--stream", action="store_true", help="serve live video with boxes on --port"
+    )
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--size", default="640x480", help="video size, e.g. 1280x960 (only changes what you see)")
-    parser.add_argument("--quality", default="high", choices=["low", "medium", "high", "very_high"],
-                        help="JPEG quality of the video stream")
-    parser.add_argument("--log", help="append every detection as a JSON line to this file "
-                        "(center and image size in full-sensor pixels)")
-    parser.add_argument("--grid", type=int, default=1,
-                        help="ROI scan: 1 = whole sensor (no ROI), 2 = 2x2 tiles of half the sensor, 3 = 3x3 ...")
-    parser.add_argument("--overlap", type=float, default=0.1,
-                        help="extra size of each tile so mines on a tile border are not cut")
-    parser.add_argument("--settle", type=int, default=1,
-                        help="frames to skip after changing the ROI (the change takes effect one frame later)")
-    parser.add_argument("--merge", type=float, default=1.0,
-                        help="merge boxes whose centers are closer than this many box sizes (0 = off)")
+    parser.add_argument(
+        "--size", default="640x480", help="video size, e.g. 1280x960 (only changes what you see)"
+    )
+    parser.add_argument(
+        "--quality",
+        default="high",
+        choices=["low", "medium", "high", "very_high"],
+        help="JPEG quality of the video stream",
+    )
+    parser.add_argument(
+        "--log",
+        help="append every detection as a JSON line to this file "
+        "(center and image size in full-sensor pixels)",
+    )
+    parser.add_argument(
+        "--grid",
+        type=int,
+        default=1,
+        help="ROI scan: 1 = whole sensor (no ROI), 2 = 2x2 tiles of half the sensor, 3 = 3x3 ...",
+    )
+    parser.add_argument(
+        "--overlap",
+        type=float,
+        default=0.1,
+        help="extra size of each tile so mines on a tile border are not cut",
+    )
+    parser.add_argument(
+        "--settle",
+        type=int,
+        default=1,
+        help="frames to skip after changing the ROI (the change takes effect one frame later)",
+    )
+    parser.add_argument(
+        "--merge",
+        type=float,
+        default=1.0,
+        help="merge boxes whose centers are closer than this many box sizes (0 = off)",
+    )
     args = parser.parse_args()
     width, height = (int(v) for v in args.size.lower().split("x"))
 
@@ -183,14 +215,14 @@ def main():
     # The full image is the sensor's active area; ScalerCrop is in pixel-array coordinates
     active_x, active_y, sensor_w, sensor_h = picam2.camera_properties["PixelArrayActiveAreas"][0]
     tiles = make_tiles(sensor_w, sensor_h, args.grid, args.overlap)
-    view = {"crop": (0, 0, sensor_w, sensor_h)}   # part of the sensor shown in the main stream
+    view = {"crop": (0, 0, sensor_w, sensor_h)}  # part of the sensor shown in the main stream
 
     def to_main(x, y, w, h):
         cx, cy, cw, ch = view["crop"]
         sx, sy = width / cw, height / ch
         return int((x - cx) * sx), int((y - cy) * sy), int(w * sx), int(h * sy)
 
-    latest = {"by_tile": {}, "tile": 0}   # newest detections of every tile, for drawing
+    latest = {"by_tile": {}, "tile": 0}  # newest detections of every tile, for drawing
     lock = Lock()
 
     if args.stream:
@@ -210,8 +242,15 @@ def main():
                     x, y, w, h = to_main(*box)
                     name = labels[cls] if cls < len(labels) else str(cls)
                     cv2.rectangle(m.array, (x, y), (x + w, y + h), (0, 255, 0, 0), 2)
-                    cv2.putText(m.array, f"{name} {score:.2f}", (x, max(y - 6, 12)),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0, 0), 1)
+                    cv2.putText(
+                        m.array,
+                        f"{name} {score:.2f}",
+                        (x, max(y - 6, 12)),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.5,
+                        (0, 255, 0, 0),
+                        1,
+                    )
 
         picam2.pre_callback = draw
 
@@ -221,20 +260,25 @@ def main():
     httpd = None
     if args.stream:
         output = StreamingOutput()
-        picam2.start_recording(MJPEGEncoder(), FileOutput(output), quality=getattr(Quality, args.quality.upper()))
+        picam2.start_recording(
+            MJPEGEncoder(), FileOutput(output), quality=getattr(Quality, args.quality.upper())
+        )
         httpd = StreamingServer(("", args.port), make_handler(output))
         import threading
+
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         print(f"Live video: open http://<pi-ip>:{args.port} in a browser")
     else:
         picam2.start()
 
-    log = open(args.log, "a", buffering=1) if args.log else None
+    log = open(args.log, "a", buffering=1) if args.log else None  # noqa: SIM115
     if log:
         print(f"Logging detections to {args.log} (full-sensor image {sensor_w}x{sensor_h})")
     if len(tiles) > 1:
-        print(f"ROI scan: {len(tiles)} tiles of {tiles[0][2]}x{tiles[0][3]} sensor px, "
-              f"each analysed every {len(tiles) * (args.settle + 1)} frames")
+        print(
+            f"ROI scan: {len(tiles)} tiles of {tiles[0][2]}x{tiles[0][3]} sensor px, "
+            f"each analysed every {len(tiles) * (args.settle + 1)} frames"
+        )
 
     tile = 0
     imx500.set_inference_roi_abs(tiles[tile])
@@ -247,7 +291,7 @@ def main():
             if "ScalerCrop" in metadata:
                 cx, cy, cw, ch = metadata["ScalerCrop"]
                 view["crop"] = (cx - active_x, cy - active_y, cw, ch)
-            if wait > 0:   # the ROI just changed; this frame may still use the previous one
+            if wait > 0:  # the ROI just changed; this frame may still use the previous one
                 wait -= 1
                 continue
             roi = tiles[tile]
@@ -261,16 +305,21 @@ def main():
             if log and detections:
                 t = time.time()
                 for cls, score, (x, y, w, h) in detections:
-                    log.write(json.dumps({
-                        "time_unix": round(t, 6),
-                        "sensor_timestamp_ns": metadata.get("SensorTimestamp"),
-                        "label": labels[cls] if cls < len(labels) else str(cls),
-                        "conf": round(score, 3),
-                        "center_px": [round(x + w / 2, 1), round(y + h / 2, 1)],
-                        "box_px": [round(x, 1), round(y, 1), round(w, 1), round(h, 1)],
-                        "image_size": [sensor_w, sensor_h],
-                        "roi": list(roi),
-                    }) + "\n")
+                    log.write(
+                        json.dumps(
+                            {
+                                "time_unix": round(t, 6),
+                                "sensor_timestamp_ns": metadata.get("SensorTimestamp"),
+                                "label": labels[cls] if cls < len(labels) else str(cls),
+                                "conf": round(score, 3),
+                                "center_px": [round(x + w / 2, 1), round(y + h / 2, 1)],
+                                "box_px": [round(x, 1), round(y, 1), round(w, 1), round(h, 1)],
+                                "image_size": [sensor_w, sensor_h],
+                                "roi": list(roi),
+                            }
+                        )
+                        + "\n"
+                    )
             recent += [(tile, d) for d in detections]
             analysed += 1
             if len(tiles) > 1:
@@ -281,11 +330,15 @@ def main():
             if now - last_print >= 0.5:
                 rate = analysed / (now - last_fps_time)
                 analysed, last_fps_time, last_print = 0, now, now
-                head = f"[{rate:4.1f} analyses/s" + (f", tile {tile + 1}/{len(tiles)}]" if len(tiles) > 1 else "]")
+                head = f"[{rate:4.1f} analyses/s" + (
+                    f", tile {tile + 1}/{len(tiles)}]" if len(tiles) > 1 else "]"
+                )
                 if recent:
-                    parts = [f"{labels[c] if c < len(labels) else c} {s:.2f} at ({x + w / 2:.0f},{y + h / 2:.0f})"
-                             + (f" t{tl + 1}" if len(tiles) > 1 else "")
-                             for tl, (c, s, (x, y, w, h)) in recent]
+                    parts = [
+                        f"{labels[c] if c < len(labels) else c} {s:.2f} at ({x + w / 2:.0f},{y + h / 2:.0f})"
+                        + (f" t{tl + 1}" if len(tiles) > 1 else "")
+                        for tl, (c, s, (x, y, w, h)) in recent
+                    ]
                     print(head + " " + " | ".join(parts), flush=True)
                 else:
                     print(head + " no mine", flush=True)

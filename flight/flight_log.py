@@ -24,9 +24,10 @@ import logging
 import os
 import threading
 import time
-from datetime import datetime, timezone
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 # Rate the background telemetry task samples vehicle position at.
 POSITION_SAMPLE_HZ: float = 5.0
@@ -44,7 +45,7 @@ def run_id() -> str:
     from_env = os.environ.get("FLIGHT_LOG_RUN")
     if from_env:
         return from_env
-    return "run_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    return "run_" + datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
 
 
 def run_dir() -> Path:
@@ -92,7 +93,7 @@ def configure(drone_id: int, console_level: int = logging.WARNING) -> Path:
             handler.setLevel(console_level)
     root.addHandler(file_handler)
 
-    _stream = open(_run_dir / f"drone_{drone_id}.jsonl", "w", encoding="utf-8")
+    _stream = open(_run_dir / f"drone_{drone_id}.jsonl", "w", encoding="utf-8")  # noqa: SIM115
     atexit.register(close)
 
     event(

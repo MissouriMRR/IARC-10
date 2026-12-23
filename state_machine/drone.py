@@ -17,10 +17,10 @@ collections.Callable = collections.abc.Callable  # type: ignore[attr-defined]
 
 import dronekit
 
-from state_machine.flight_settings import SimMode
-from flight.waypoint import Waypoint, segment_distance
-import flight.flight_log as flight_log
+from flight import flight_log
 from flight.utils.goto import move_to
+from flight.waypoint import Waypoint, segment_distance
+from state_machine.flight_settings import SimMode
 
 # Off by default so a real-mode run never blocks on a console that isn't there.
 WAIT_FOR_USER_INPUT: bool = os.environ.get("WAIT_FOR_USER_INPUT", "0") not in (
@@ -235,7 +235,7 @@ class Drone:
 
         message_1: str = "Waiting for user input to continue... "
         message_2: str = "(press enter when ready) "
-        input(f"\x1b[38;2;255;255;0m{message_1}" f"\x1b[3m{message_2}" "\x1b[0m")
+        input(f"\x1b[38;2;255;255;0m{message_1}\x1b[3m{message_2}\x1b[0m")
 
     def _on_distance_sensor(self, _vehicle: dronekit.Vehicle, _name: str, message) -> None:
         """DISTANCE_SENSOR listener; records rangefinder3 readings, ignores other sensors."""
@@ -361,7 +361,6 @@ class Drone:
                 self.address = "tcp:127.0.0.1:" + str(port)
                 self.baud = None
             case SimMode.AIRSIM:
-
                 port += (self.id - 1) * 10  # Each drone's SITL is 10 ports above the last.
                 logging.info(f"Using AIRSIM mode settings with host {host} port {port}")
                 self.address = f"tcp:{host}:{port}"
@@ -492,9 +491,7 @@ class Drone:
             key=lambda edge: edge[0],
         )
         target_lat, target_lon = planner.local_to_latlon(target_x, target_y)
-        self.commandPoint(
-            target_lat, target_lon, altitude_m, groundspeed=LEG_GROUNDSPEED_M_S
-        )
+        self.commandPoint(target_lat, target_lon, altitude_m, groundspeed=LEG_GROUNDSPEED_M_S)
         target = (target_lat, target_lon)
         while (
             segment_distance(self.currentPosition(), self.currentPosition(), target, target)

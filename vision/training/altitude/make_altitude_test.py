@@ -63,10 +63,10 @@ def load_sources(split_dir, roboflow_labels, originals):
             orig_mpp.append(mpp)
             f = min(1.0, 100 * mpp / MINE_BOX_LONG_M)
         else:
-            mpp, f = None, 0.3   # scale fixed below, once the median is known
+            mpp, f = None, 0.3  # scale fixed below, once the median is known
         img = img.resize((round(w * f), round(h * f)), Image.LANCZOS)
         boxes = [(cx * f, cy * f, bw * f, bh * f) for cx, cy, bw, bh in boxes]
-        sources.append(dict(name=n, img=img, boxes=boxes, mpp=mpp / f if mpp else None, shrink=f))
+        sources.append(dict(name=n, img=img, boxes=boxes, mpp=mpp / f if mpp else None, shrink=f))  # noqa: C408
     median = float(np.median(orig_mpp))
     for s in sources:
         if s["mpp"] is None:
@@ -102,7 +102,9 @@ def make_condition(sources, out, altitude_ft, roi, count, seed):
                 for b in boxes:
                     cx, cy, bw, bh = b
                     w_cur, h_cur = w, h
-                    for _ in range(rot // 90):  # PIL rotates counter-clockwise: (x, y) -> (y, w - x)
+                    for _ in range(
+                        rot // 90
+                    ):  # PIL rotates counter-clockwise: (x, y) -> (y, w - x)
                         cx, cy, bw, bh = cy, w_cur - cx, bh, bw
                         w_cur, h_cur = h_cur, w_cur
                     tboxes.append((cx, cy, bw, bh))
@@ -121,22 +123,40 @@ def make_condition(sources, out, altitude_ft, roi, count, seed):
                         continue
                     if (cx2 - cx1) * (cy2 - cy1) < 0.6 * (x2 - x1) * (y2 - y1):
                         continue
-                    labels.append(((cx1 + cx2) / 2 / SIZE, (cy1 + cy2) / 2 / SIZE, (cx2 - cx1) / SIZE, (cy2 - cy1) / SIZE))
+                    labels.append(
+                        (
+                            (cx1 + cx2) / 2 / SIZE,
+                            (cy1 + cy2) / 2 / SIZE,
+                            (cx2 - cx1) / SIZE,
+                            (cy2 - cy1) / SIZE,
+                        )
+                    )
                     mine_sizes.append((x2 - x1, y2 - y1))
                 x += tw
                 row_h = max(row_h, th)
             y += row_h
         name = f"alt{altitude_ft}_roi{roi}_{k:03d}"
         canvas.save(out / "images" / f"{name}.jpg", quality=95)
-        (out / "labels" / f"{name}.txt").write_text("".join(f"0 {a:.6f} {b:.6f} {c:.6f} {d:.6f}\n" for a, b, c, d in labels))
+        (out / "labels" / f"{name}.txt").write_text(
+            "".join(f"0 {a:.6f} {b:.6f} {c:.6f} {d:.6f}\n" for a, b, c, d in labels)
+        )
     ms = np.array(mine_sizes)
-    return dict(ground_m=(round(ground_w, 2), round(ground_h, 2)), mines=len(ms),
-                median_box_px=(float(np.median(ms[:, 0])), float(np.median(ms[:, 1]))))
+    return dict(  # noqa: C408
+        ground_m=(round(ground_w, 2), round(ground_h, 2)),
+        mines=len(ms),
+        median_box_px=(float(np.median(ms[:, 0])), float(np.median(ms[:, 1]))),
+    )
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--split", required=True, help="split folder whose sources to use (e.g. .../IARC2026_split/test)")
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "--split",
+        required=True,
+        help="split folder whose sources to use (e.g. .../IARC2026_split/test)",
+    )
     p.add_argument("--roboflow-labels", required=True)
     p.add_argument("--originals", nargs="+", required=True)
     p.add_argument("--out", required=True)
@@ -152,8 +172,12 @@ def main():
         for roi in a.rois:
             cond = out / f"h{alt:g}ft_roi{roi:g}"
             info = make_condition(sources, cond, alt, roi, a.count, a.seed)
-            (cond / "data.yaml").write_text(f"path: {cond.resolve().as_posix()}\ntrain: images\nval: images\n\nnc: 1\nnames:\n 0: mine\n")
-            print(f"{cond.name}: ground {info['ground_m']} m, {info['mines']} mines, median box {info['median_box_px'][0]:.1f} x {info['median_box_px'][1]:.1f} px")
+            (cond / "data.yaml").write_text(
+                f"path: {cond.resolve().as_posix()}\ntrain: images\nval: images\n\nnc: 1\nnames:\n 0: mine\n"
+            )
+            print(
+                f"{cond.name}: ground {info['ground_m']} m, {info['mines']} mines, median box {info['median_box_px'][0]:.1f} x {info['median_box_px'][1]:.1f} px"
+            )
 
 
 if __name__ == "__main__":

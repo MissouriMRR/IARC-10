@@ -17,13 +17,13 @@ for _p in (_IARC_DIR, _VISION_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from vision.common.detection import Detection  # noqa: E402
-from vision.common.mine_voting import iou, vote_on_frames  # noqa: E402
+from vision.common.detection import Detection
+from vision.common.mine_voting import iou, vote_on_frames
 
 IMAGE_SIZE = (640, 480)
 
 # Same gates as the shipped config.
-VOTE = dict(iou_threshold=0.45, min_hits=3, min_average_score=0.70)
+VOTE = dict(iou_threshold=0.45, min_hits=3, min_average_score=0.70)  # noqa: C408
 
 
 def det(score, cx, cy, w=40, h=40):

@@ -1,11 +1,7 @@
 """Gets the mission configuration."""
 
 import json
-from typing import TextIO, TypedDict
-
-# typing.NotRequired is Python 3.11+ (PEP 655); this dev environment runs
-# 3.10, where it only exists in the typing_extensions backport.
-from typing_extensions import NotRequired
+from typing import NotRequired, TextIO, TypedDict
 
 
 class SimModeConfig(TypedDict):
@@ -69,7 +65,7 @@ class MissionConfig(TypedDict):
     start_coord : dict[str, float]
         Starting GPS coordinate (lat/lon).
      mission_type : str
-        The mission type, either "Prompted" or "Automatic" 
+        The mission type, either "Prompted" or "Automatic"
         (determines whether ARM and Start Mission is a terminal thing (Prompted) or a phone voice command thing (Automatic))
     max_flight_height : float
         Maximum flight altitude in metres.

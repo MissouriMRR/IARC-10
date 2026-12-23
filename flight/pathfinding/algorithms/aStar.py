@@ -1,6 +1,6 @@
 import heapq
+from collections.abc import Callable
 from itertools import count
-from typing import Callable
 
 from flight.pathfinding.cellField.field import Cell
 
@@ -12,7 +12,8 @@ def reconstructPath(came_from: dict[Cell, Cell], current: Cell) -> list[Cell]:
         total_path.append(current)
     return total_path[::-1]
 
-def aStar(start:Cell, goal:Cell, heuristic:Callable[[Cell, Cell], float]) -> list[Cell]:
+
+def aStar(start: Cell, goal: Cell, heuristic: Callable[[Cell, Cell], float]) -> list[Cell]:
 
     cameFrom: dict[Cell, Cell] = {}
 
@@ -36,7 +37,7 @@ def aStar(start:Cell, goal:Cell, heuristic:Callable[[Cell, Cell], float]) -> lis
             if neighbor.impassible():
                 continue
             tenativeGscore = gScore[current] + 1
-            if not(neighbor in gScore) or tenativeGscore < gScore[neighbor]:
+            if not (neighbor in gScore) or tenativeGscore < gScore[neighbor]:
                 cameFrom[neighbor] = current
                 gScore[neighbor] = tenativeGscore
                 fScore[neighbor] = tenativeGscore + heuristic(neighbor, goal)

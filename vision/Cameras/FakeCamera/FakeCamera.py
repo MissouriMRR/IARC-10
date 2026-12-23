@@ -2,9 +2,9 @@ import time
 
 import numpy as np
 
+from vision.Cameras.baseCamera import BaseCamera
 from vision.common.detection import Detection
 from vision.common.image import Image
-from vision.Cameras.baseCamera import BaseCamera
 
 
 class FakeCamera(BaseCamera):
@@ -58,7 +58,11 @@ class FakeCamera(BaseCamera):
 
     def capture_image(self, only_metadata: bool) -> Image:
         self._wait_for_frame()
-        metadata = {"SensorTimestamp": time.monotonic_ns(), "ExposureTime": 1000, "AnalogueGain": 1.0}
+        metadata = {
+            "SensorTimestamp": time.monotonic_ns(),
+            "ExposureTime": 1000,
+            "AnalogueGain": 1.0,
+        }
         if only_metadata:
             return Image(None, metadata)
         w, h = self.image_size

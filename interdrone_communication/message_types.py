@@ -1,17 +1,12 @@
 # Outside Imports
-from typing import Any, Final
-
-# typing.override is Python 3.12+ (PEP 698); this dev environment runs
-# 3.10, where it only exists in the typing_extensions backport.
-from typing_extensions import override
-from enum import Enum
-from typing import TypeAlias
-from dataclasses import dataclass, field
-from flight.waypoint import Waypoint
 import json
-import warnings
-from typing import cast, get_args, get_origin
 import types
+import warnings
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Final, TypeAlias, cast, get_args, get_origin, override
+
+from flight.waypoint import Waypoint
 
 
 class MessageType(Enum):
@@ -90,16 +85,16 @@ class MessageType(Enum):
     CROSS_PAIR_MINE_RELAY = 600
     CROSS_PAIR_MINE_RELAY_ACK = 601
     # 602-603 retired (the legacy planner's CROSS_PAIR_PATCHED_SPAN and its ack): don't reuse.
-    CROSS_PAIR_POINT_A = 604        # a side's speaker -> the other side: its point A (lossy)
-    CROSS_PAIR_COVERAGE = 605       # any drone -> the other side: one photo footprint (lossy)
-    CROSS_PAIR_CHAIN = 606          # top side's speaker -> bottom side: its finished route
-    CROSS_PAIR_CHAIN_ACK = 607      # drone 1 -> top side: joined, you're released
+    CROSS_PAIR_POINT_A = 604  # a side's speaker -> the other side: its point A (lossy)
+    CROSS_PAIR_COVERAGE = 605  # any drone -> the other side: one photo footprint (lossy)
+    CROSS_PAIR_CHAIN = 606  # top side's speaker -> bottom side: its finished route
+    CROSS_PAIR_CHAIN_ACK = 607  # drone 1 -> top side: joined, you're released
     # 608 retired (was PAIR_SCAN_DONE: every drone knows from its own planner when it is done)
-    CROSS_PAIR_MINE_SYNC = 609      # a side's speaker -> the other side: every mine it knows
-    SIDE_JOB = 610                  # drone -> its side-mate: the job it is working on
+    CROSS_PAIR_MINE_SYNC = 609  # a side's speaker -> the other side: every mine it knows
+    SIDE_JOB = 610  # drone -> its side-mate: the job it is working on
 
 
-SchemaFieldType: TypeAlias = (
+SchemaFieldType: TypeAlias = (  # noqa: UP040
     type[int] | type[float] | type[str] | type[tuple[Any, ...]] | type[dict[str, Any]] | MessageType
 )
 
@@ -484,18 +479,18 @@ EXPECTED_SCHEMA: Final[dict[MessageType, dict[str, Any]]] = {
         "sender_id": int,
     },
     MessageType.MISC2: {
-        "id": MessageType.MISC2, # Change name when implemented
+        "id": MessageType.MISC2,  # Change name when implemented
         "drones_to_send_data": tuple[int, ...],
         "sender_id": int,
         "mines": list[tuple[int, int]],
     },
     MessageType.MISC3: {
-        "id": MessageType.MISC3, # Change name when implemented
+        "id": MessageType.MISC3,  # Change name when implemented
         "drones_to_send_data": tuple[int, ...],
         "sender_id": int,
     },
     MessageType.MISC4: {
-        "id": MessageType.MISC4, # Change name when implemented
+        "id": MessageType.MISC4,  # Change name when implemented
         "drones_to_send_data": tuple[int, ...],
         "sender_id": int,
     },
@@ -721,17 +716,14 @@ class FrozenKeysDict(dict[str, Any]):
     @override
     def __delitem__(self, key):
         warnings.warn("Cannot delete keys from Message.data")
-        return
 
     @override
     def clear(self):
         warnings.warn("Cannot clear Message.data")
-        return
 
     @override
     def pop(self, *args):
         warnings.warn("Cannot pop from Message.data")
-        return
 
     @override
     def popitem(self):

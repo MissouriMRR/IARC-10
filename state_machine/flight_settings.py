@@ -1,10 +1,10 @@
 """Class to contain setters, getters & parameters for current flight"""
 
 import argparse
-from asyncio import Event
-from enum import Enum
 import importlib.util
 import logging
+from asyncio import Event
+from enum import Enum
 from typing import Final
 
 from state_machine import mission_config
@@ -50,7 +50,7 @@ def _check_flight_path(flight_path: object, drone_ids: list[int]) -> None:
     so a bad one has to stop run.py here, on the ground.
     """
     if not isinstance(flight_path, dict):
-        raise ValueError(
+        raise ValueError(  # noqa: TRY004
             'A Pathed mission needs flight_path: {"<drone id>": [{"lat": ..., "lon": ...}, ...]}'
         )
     for drone_id in drone_ids:
@@ -173,8 +173,8 @@ class FlightSettings:
         title: str = DEFAULT_RUN_TITLE,
         description: str = DEFAULT_RUN_DESCRIPTION,
         drone_ID: int = 1,
-        drones_in_mission: list[int] = [1, 2, 3, 4],
-        drone_info: list[mission_config.DroneInfo] = [],
+        drones_in_mission: list[int] = [1, 2, 3, 4],  # noqa: B006
+        drone_info: list[mission_config.DroneInfo] = [],  # noqa: B006
         app_IP: str = "",
         app_port: int = 0,
         app_latitude: float = 0.0,
@@ -184,7 +184,7 @@ class FlightSettings:
         mission_corners: list[dict[str, float]] | None = None,
         max_height: float = 10,
         mission_altitude_m: float = 2.0,
-        start_coord: dict = {},
+        start_coord: dict = {},  # noqa: B006
         mission_type: str = "",
         sim_mode: SimMode = SimMode.REAL,
         mission_data_path: str = "flight/data/golf_data.json",
@@ -360,8 +360,7 @@ class FlightSettings:
         # that out after takeoff.
         if resolved_id not in config["drones_in_mission"]:
             raise ValueError(
-                f"Drone ID {resolved_id} is not in drones_in_mission"
-                f" {config['drones_in_mission']}"
+                f"Drone ID {resolved_id} is not in drones_in_mission {config['drones_in_mission']}"
             )
 
         # Parsed here, before anything flies: a directive with no mission loop must stop

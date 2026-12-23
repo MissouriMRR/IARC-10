@@ -1,19 +1,19 @@
 # Outside Imports
-from asyncio import Task
-import asyncio
 import argparse
+import asyncio
+import json
+import os
 import queue
+import subprocess
 import threading
 import traceback
-import os
+from asyncio import Task
 from pathlib import Path
-import json
-import subprocess
 
 # Interdrone Imports
 from interdrone_communication.message_types import Message, MessageType
-from interdrone_communication.networking_thread import NetworkingThread
 from interdrone_communication.networking_interface import NetworkingInterface
+from interdrone_communication.networking_thread import NetworkingThread
 from state_machine.flight_settings import FlightSettings
 
 SPEED_TEST_PAYLOAD_KB: int = 16
@@ -159,7 +159,7 @@ async def main():
     else:
         batman_location_str = "Wifi Adapter"
     log_title = f"Range Test from {drone_id} to {drones_to_send_data} on {batman_location_str}. GetPerf: {get_perf}, UWB: {uwb_enabled} "
-    file_name = f"RT_{drone_id}_{str(drones_to_send_data)}_Perf({get_perf})_UWB({uwb_enabled}))"
+    file_name = f"RT_{drone_id}_{drones_to_send_data!s}_Perf({get_perf})_UWB({uwb_enabled}))"
 
     # Start networking thread
     networking_thread_obj: NetworkingThread = NetworkingThread()
@@ -386,9 +386,7 @@ def log_data(
                     if line.startswith("%Cpu(s):"):
                         parts = line.split()
                         cpu_load = parts[1]
-            except (
-                Exception
-            ) as e:  # Exceptions are likely due to code running powershell and not a linux based cli
+            except Exception as e:  # Exceptions are likely due to code running powershell and not a linux based cli
                 print(e)
 
         # log_print(f"Target: {speed_results[0].data['target']}")

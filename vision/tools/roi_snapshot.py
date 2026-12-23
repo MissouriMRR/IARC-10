@@ -11,13 +11,11 @@ import json
 from collections import defaultdict
 
 import cv2
-import numpy as np
+from mine_live import make_tiles, merge_duplicates, parse_detections
 from picamera2 import Picamera2
 from picamera2.devices import IMX500
 
-from mine_live import make_tiles, merge_duplicates, parse_detections
-
-COLORS = {1: (0, 255, 0), 2: (255, 80, 0)}   # BGR: grid 1 green, grid 2 blue
+COLORS = {1: (0, 255, 0), 2: (255, 80, 0)}  # BGR: grid 1 green, grid 2 blue
 
 
 def run(imx, cam, tiles, frames_per_tile, threshold):
@@ -25,9 +23,11 @@ def run(imx, cam, tiles, frames_per_tile, threshold):
     found = defaultdict(list)
     for t, roi in enumerate(tiles):
         imx.set_inference_roi_abs(roi)
-        cam.capture_metadata()          # ROI changes take effect one frame later
+        cam.capture_metadata()  # ROI changes take effect one frame later
         for _ in range(frames_per_tile):
-            d = merge_duplicates(parse_detections(imx, cam.capture_metadata(), roi, threshold) or [])
+            d = merge_duplicates(
+                parse_detections(imx, cam.capture_metadata(), roi, threshold) or []
+            )
             found[t] += [(s, box) for _, s, box in d]
     return found
 
@@ -42,12 +42,14 @@ def cluster(dets, radius=60):
                 g["n"] += 1
                 break
         else:
-            groups.append(dict(c=c, box=(x, y, w, h), conf=s, n=1))
+            groups.append(dict(c=c, box=(x, y, w, h), conf=s, n=1))  # noqa: C408
     return groups
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("--model", default="network.rpk")
     p.add_argument("--out", default="snapshot.jpg")
     p.add_argument("--threshold", type=float, default=0.4)
@@ -57,8 +59,13 @@ def main():
     imx = IMX500(a.model)
     cam = Picamera2(imx.camera_num)
     view_w, view_h = 2028, 1520
-    cam.configure(cam.create_video_configuration(main={"size": (view_w, view_h), "format": "RGB888"},
-                                                 controls={"FrameRate": 15}, buffer_count=6))
+    cam.configure(
+        cam.create_video_configuration(
+            main={"size": (view_w, view_h), "format": "RGB888"},
+            controls={"FrameRate": 15},
+            buffer_count=6,
+        )
+    )
     imx.show_network_fw_progress_bar()
     cam.start()
     ax, ay, W, H = cam.camera_properties["PixelArrayActiveAreas"][0]
@@ -78,17 +85,29 @@ def main():
         tiles = make_tiles(W, H, grid, 0.1)
         found = run(imx, cam, tiles, a.frames, a.threshold)
         if grid == 2:
-            for (x, y, w, h) in tiles:
+            for x, y, w, h in tiles:
                 cv2.rectangle(photo, to_view(x, y), to_view(x + w, y + h), (0, 255, 255), 2)
         for g in cluster([d for ds in found.values() for d in ds]):
             x, y, w, h = g["box"]
             cv2.rectangle(photo, to_view(x, y), to_view(x + w, y + h), COLORS[grid], 3)
             cv2.circle(photo, to_view(*g["c"]), 8, COLORS[grid], -1)
-            report[f"grid{grid}"].append({"center_px": [round(g["c"][0]), round(g["c"][1])],
-                                          "conf": round(g["conf"], 2), "times_seen": g["n"]})
+            report[f"grid{grid}"].append(
+                {
+                    "center_px": [round(g["c"][0]), round(g["c"][1])],
+                    "conf": round(g["conf"], 2),
+                    "times_seen": g["n"],
+                }
+            )
     cam.stop()
-    cv2.putText(photo, "green = whole image (grid 1)   blue = 2x2 ROI scan (grid 2)   yellow = tiles",
-                (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
+    cv2.putText(
+        photo,
+        "green = whole image (grid 1)   blue = 2x2 ROI scan (grid 2)   yellow = tiles",
+        (20, 40),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        1.0,
+        (255, 255, 255),
+        2,
+    )
     cv2.imwrite(a.out, photo)
     print(json.dumps(report, indent=1))
 

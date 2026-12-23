@@ -26,8 +26,11 @@ def merge(dets, radius=1.0):
     keep = []
     for d in sorted(dets, key=lambda d: -d[4]):
         c = ((d[0] + d[2]) / 2, (d[1] + d[3]) / 2)
-        if not any(np.hypot(c[0] - (q[0] + q[2]) / 2, c[1] - (q[1] + q[3]) / 2) < radius * max(q[2] - q[0], q[3] - q[1])
-                   for q in keep):
+        if not any(
+            np.hypot(c[0] - (q[0] + q[2]) / 2, c[1] - (q[1] + q[3]) / 2)
+            < radius * max(q[2] - q[0], q[3] - q[1])
+            for q in keep
+        ):
             keep.append(d)
     return keep
 
@@ -38,7 +41,14 @@ def gts(label, size):
         for l in label.read_text().split("\n"):
             if l.strip():
                 _, cx, cy, w, h = map(float, l.split())
-                g.append([(cx - w / 2) * size[0], (cy - h / 2) * size[1], (cx + w / 2) * size[0], (cy + h / 2) * size[1]])
+                g.append(
+                    [
+                        (cx - w / 2) * size[0],
+                        (cy - h / 2) * size[1],
+                        (cx + w / 2) * size[0],
+                        (cy + h / 2) * size[1],
+                    ]
+                )
     return g
 
 
@@ -50,17 +60,29 @@ def score(preds, items, thr):
         for i, p in sorted(enumerate(P), key=lambda t: -t[1][4]):
             c = ((p[0] + p[2]) / 2, (p[1] + p[3]) / 2)
             for j, g in enumerate(G):
-                gw, gh = (g[2] - g[0]) * .25, (g[3] - g[1]) * .25
-                if j not in hit and g[0] - gw <= c[0] <= g[2] + gw and g[1] - gh <= c[1] <= g[3] + gh:
-                    hit.add(j); used.add(i); break
-        tp += len(hit); fn += len(G) - len(hit); fp += len(P) - len(used)
+                gw, gh = (g[2] - g[0]) * 0.25, (g[3] - g[1]) * 0.25
+                if (
+                    j not in hit
+                    and g[0] - gw <= c[0] <= g[2] + gw
+                    and g[1] - gh <= c[1] <= g[3] + gh
+                ):
+                    hit.add(j)
+                    used.add(i)
+                    break
+        tp += len(hit)
+        fn += len(G) - len(hit)
+        fp += len(P) - len(used)
     return tp, fn, fp
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--cache", required=True)
-    ap.add_argument("--sets", nargs="*", default=[], help="folders of condition folders (images/ + labels/)")
+    ap.add_argument(
+        "--sets", nargs="*", default=[], help="folders of condition folders (images/ + labels/)"
+    )
     ap.add_argument("--neg", help="mine-free crops folder (images/)")
     ap.add_argument("--neg-limit", type=int, default=300)
     ap.add_argument("models", nargs="+", help="name=weights")
@@ -68,14 +90,14 @@ def main():
     cache = Path(a.cache)
     preds = json.loads(cache.read_text()) if cache.exists() else {}
 
-    groups = {}   # group name -> list of image paths
+    groups = {}  # group name -> list of image paths
     for s in map(Path, a.sets):
         for cond in sorted(p for p in s.iterdir() if p.is_dir()):
             groups[f"{s.name}/{cond.name}"] = sorted(str(p) for p in (cond / "images").iterdir())
     if a.neg:
         negs = sorted(str(p) for p in (Path(a.neg) / "images").iterdir())
         random.Random(0).shuffle(negs)
-        groups["negatives"] = sorted(negs[:a.neg_limit])
+        groups["negatives"] = sorted(negs[: a.neg_limit])
     all_imgs = [p for g in groups.values() for p in g]
 
     for spec in a.models:
@@ -97,7 +119,10 @@ def main():
     for gname, imgs in groups.items():
         if gname == "negatives":
             continue
-        items = [(p, gts(Path(p).parent.parent / "labels" / (Path(p).stem + ".txt"), (640, 640))) for p in imgs]
+        items = [
+            (p, gts(Path(p).parent.parent / "labels" / (Path(p).stem + ".txt"), (640, 640)))
+            for p in imgs
+        ]
         for n in names:
             cells = []
             for t in THRESHOLDS:

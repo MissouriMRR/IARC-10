@@ -19,7 +19,9 @@ def copy(img, dst):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--crops", required=True)
     ap.add_argument("--hard", required=True)
     ap.add_argument("--out", required=True)
@@ -40,10 +42,11 @@ def main():
     random.Random(a.seed).shuffle(easy)
     for p in test:
         copy(p, out / "test")
-    for p in train_hard + easy[:a.easy]:
+    for p in train_hard + easy[: a.easy]:
         copy(p, out / "train")
     (out / "test" / "data.yaml").write_text(
-        f"path: {(out / 'test').resolve().as_posix()}\ntrain: images\nval: images\n\nnc: 1\nnames:\n 0: mine\n")
+        f"path: {(out / 'test').resolve().as_posix()}\ntrain: images\nval: images\n\nnc: 1\nnames:\n 0: mine\n"
+    )
     print(f"test: {len(test)} crops from {a.test_flights}")
     print(f"train: {len(train_hard)} hard + {min(a.easy, len(easy))} easy")
 

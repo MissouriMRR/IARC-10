@@ -11,7 +11,7 @@ README for every key), in particular self_id/-i, drone_info and flight_path.
 import asyncio
 import logging
 
-import flight.flight_log as flight_log
+from flight import flight_log
 from state_machine.flight_manager import FlightManager
 from state_machine.flight_settings import FlightSettings
 

@@ -4,11 +4,12 @@ import asyncio
 import logging
 import time
 
+import dronekit
+
+from state_machine.interdrone import CMD_MSG, get_input_or
 from state_machine.states.start import Start
 from state_machine.states.state import State
 from state_machine.states.takeoff import Takeoff
-from state_machine.interdrone import CMD_MSG, get_input_or
-import dronekit
 
 
 async def run(self: Start) -> State:
@@ -106,7 +107,7 @@ async def run(self: Start) -> State:
         return Takeoff(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
         logging.error("Start state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
     finally:
         pass
 

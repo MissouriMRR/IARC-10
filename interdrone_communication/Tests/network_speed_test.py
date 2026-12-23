@@ -1,15 +1,15 @@
 # Outside Imports
-from asyncio import Task
 import asyncio
+import os
 import queue
 import threading
 import traceback
-import os
+from asyncio import Task
 
 # Interdrone Imports
 from interdrone_communication.message_types import Message, MessageType
-from interdrone_communication.networking_thread import NetworkingThread
 from interdrone_communication.networking_interface import NetworkingInterface
+from interdrone_communication.networking_thread import NetworkingThread
 from state_machine.flight_settings import FlightSettings
 
 SPEED_TEST_PAYLOAD_KB: int = 16

@@ -28,7 +28,7 @@ async def run(self: Land) -> None:
         return
     except asyncio.CancelledError as ex:
         logging.error("Land state canceled")
-        raise ex
+        raise ex  # noqa: TRY201
 
 
 # Setting the run_callable attribute of the Land class to the run function

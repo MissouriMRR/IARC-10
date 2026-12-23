@@ -158,11 +158,8 @@ log-on-miss done once in the loop; then split the file along those seams.
   - `mission_field_corners` is only for RealTimeGen.
 - `FlightSettings.__init__` assigns `mission_type` directly, skipping the setter's validation, so
   an invalid value only surfaces as wrong behavior.
-- `mission_config.py` and `message_types.py` import `NotRequired` / `override` from
-  `typing_extensions` with a "3.10" comment; on 3.13 they're in `typing`.
 - **Naming** _(issue)_: `SimMode.AIRSIM`, `-a/--airsim`, `airsim_mode_config` and
   `vision/airsim_config.json` all mean MRRSim.
-- `uv.lock` is gitignored; for an application it is normally committed.
 
 ## 6. Deployment scripts (`interdrone_communication/`)
 

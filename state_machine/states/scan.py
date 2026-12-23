@@ -1,6 +1,7 @@
 """Declares the Scan state class."""
 
-from typing import Awaitable, Callable, ClassVar
+from collections.abc import Awaitable, Callable
+from typing import ClassVar
 
 from state_machine.states.state import State
 

@@ -5,12 +5,12 @@ import logging
 
 import dronekit
 
-import flight.flight_log as flight_log
+from flight import flight_log
 from state_machine.drone import Drone
-from state_machine.state_machine import StateMachine
-from state_machine.states import Start
 from state_machine.flight_settings import FlightSettings, SimMode
 from state_machine.interdrone import Interdrone
+from state_machine.state_machine import StateMachine
+from state_machine.states import Start
 
 # How long run_manager waits, after the state machine goes idle, for a
 # cancel-and-restart to bring it back before treating the flight as finished.

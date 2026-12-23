@@ -3,7 +3,8 @@
 import logging
 from abc import ABC, abstractmethod
 from asyncio import Lock
-from typing import TYPE_CHECKING, Awaitable
+from collections.abc import Awaitable
+from typing import TYPE_CHECKING
 
 from state_machine.drone import Drone
 from state_machine.flight_settings import FlightSettings
@@ -71,7 +72,7 @@ class State(ABC):
         """
         self._drone: Drone = drone
         self._flight_settings: FlightSettings = flight_settings
-        self._interdrone: "Interdrone" = interdrone
+        self._interdrone: Interdrone = interdrone
 
         self.atomic = Lock()
 

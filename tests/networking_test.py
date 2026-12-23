@@ -39,11 +39,11 @@ _REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_DIR not in sys.path:
     sys.path.insert(0, _REPO_DIR)
 
-from flight.waypoint import Waypoint  # noqa: E402
-from interdrone_communication.message_types import Message, MessageType  # noqa: E402
-from state_machine.drone import Drone  # noqa: E402
-from state_machine.flight_settings import FlightSettings  # noqa: E402
-from state_machine.interdrone import Interdrone  # noqa: E402
+from flight.waypoint import Waypoint
+from interdrone_communication.message_types import Message, MessageType
+from state_machine.drone import Drone
+from state_machine.flight_settings import FlightSettings
+from state_machine.interdrone import Interdrone
 
 # Too frequent to be worth printing.
 QUIET_MESSAGES = {MessageType.PING, MessageType.PING_ACK, MessageType.HEARTBEAT}
@@ -113,13 +113,18 @@ async def run_steps(
         await send()
         result = await wait_for_acks(log, peers, start, ack_id, timeout)
         results.append((name, result))
-        print(f"[drone 1] {name}: " + ", ".join(
-            f"drone {p}: {'OK' if ok else 'NO ' + ack_id.name}" for p, ok in result.items()
-        ))
+        print(
+            f"[drone 1] {name}: "
+            + ", ".join(
+                f"drone {p}: {'OK' if ok else 'NO ' + ack_id.name}" for p, ok in result.items()
+            )
+        )
 
     await step("ARM", MessageType.ARM_ACK, lambda: interdrone.send_ARM(tuple(peers)))
     await step(
-        "START_TAKEOFF", MessageType.START_TAKEOFF_ACK, lambda: interdrone.send_takeoff(tuple(peers))
+        "START_TAKEOFF",
+        MessageType.START_TAKEOFF_ACK,
+        lambda: interdrone.send_takeoff(tuple(peers)),
     )
 
     # The checksum sent covers all of drone 1's waypoints, so add each batch to
@@ -152,7 +157,10 @@ def print_summary(results: list[tuple[str, dict[int, bool]]]) -> bool:
         passed = all(result.values())
         all_passed &= passed
         failed = [p for p, ok in result.items() if not ok]
-        print(f"{'PASS' if passed else 'FAIL'}  {name}" + (f" (no ack from {failed})" if failed else ""))
+        print(
+            f"{'PASS' if passed else 'FAIL'}  {name}"
+            + (f" (no ack from {failed})" if failed else "")
+        )
     print("==============================\n")
     return all_passed
 
@@ -188,7 +196,9 @@ async def main() -> int:
         while not await interdrone.ping_drones():
             if time.time() >= deadline:
                 missing = [s.drone_id for s in interdrone.drone_states if not s.ping_response]
-                print(f"Drone {self_id}: FAIL, no ping answer from {missing} after {args.ping_timeout:.0f}s")
+                print(
+                    f"Drone {self_id}: FAIL, no ping answer from {missing} after {args.ping_timeout:.0f}s"
+                )
                 return 1
             await asyncio.sleep(0.1)
         print(f"Drone {self_id}: all drones answered ping")

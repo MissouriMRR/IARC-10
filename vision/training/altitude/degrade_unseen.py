@@ -39,9 +39,12 @@ def degrade(img, rng):
     if r:
         out = cv2.filter2D(out, -1, disk_kernel(r))
     f = rng.uniform(0.5, 0.9)
-    out = cv2.resize(cv2.resize(out, (int(w * f), int(h * f)), interpolation=cv2.INTER_AREA), (w, h),
-                     interpolation=cv2.INTER_LINEAR)
-    shear = rng.uniform(-4, 4)                      # px of horizontal shift from top to bottom row
+    out = cv2.resize(
+        cv2.resize(out, (int(w * f), int(h * f)), interpolation=cv2.INTER_AREA),
+        (w, h),
+        interpolation=cv2.INTER_LINEAR,
+    )
+    shear = rng.uniform(-4, 4)  # px of horizontal shift from top to bottom row
     m = np.float32([[1, shear / h, -shear / 2], [0, 1, 0]])
     out = cv2.warpAffine(out, m, (w, h), borderMode=cv2.BORDER_REFLECT)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -52,16 +55,18 @@ def degrade(img, rng):
     out = (out - out.mean()) * contrast + out.mean()
     s = rng.randint(0, 2)
     if s:
-        out[..., 0] = np.roll(out[..., 0], s, axis=1)      # blue
-        out[..., 2] = np.roll(out[..., 2], -s, axis=0)     # red
-    peak = rng.uniform(20, 80)                              # photons per gray level / 255 -> lower = noisier
+        out[..., 0] = np.roll(out[..., 0], s, axis=1)  # blue
+        out[..., 2] = np.roll(out[..., 2], -s, axis=0)  # red
+    peak = rng.uniform(20, 80)  # photons per gray level / 255 -> lower = noisier
     nrng = np.random.default_rng(rng.randint(0, 2**31))
     out = nrng.poisson(np.clip(out, 0, 255) / 255 * peak) / peak * 255
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--src", required=True)
     ap.add_argument("--dst", required=True)
     ap.add_argument("--seed", type=int, default=7)
@@ -69,13 +74,17 @@ def main():
     a = ap.parse_args()
     rng = random.Random(a.seed)
     src, dst = Path(a.src), Path(a.dst)
-    for cond in sorted(p for p in src.iterdir() if p.is_dir() and (not a.conds or p.name in a.conds)):
+    for cond in sorted(
+        p for p in src.iterdir() if p.is_dir() and (not a.conds or p.name in a.conds)
+    ):
         out = dst / cond.name
         (out / "images").mkdir(parents=True, exist_ok=True)
         shutil.copytree(cond / "labels", out / "labels", dirs_exist_ok=True)
         for f in sorted((cond / "images").iterdir()):
             cv2.imwrite(str(out / "images" / f.name), degrade(cv2.imread(str(f)), rng))
-        (out / "data.yaml").write_text(f"path: {out.resolve().as_posix()}\ntrain: images\nval: images\n\nnc: 1\nnames:\n 0: mine\n")
+        (out / "data.yaml").write_text(
+            f"path: {out.resolve().as_posix()}\ntrain: images\nval: images\n\nnc: 1\nnames:\n 0: mine\n"
+        )
         print(f"{cond.name}: {len(list((out / 'images').iterdir()))} images")
 
 

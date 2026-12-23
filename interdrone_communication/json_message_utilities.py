@@ -2,9 +2,10 @@
 import json
 from typing import get_args, get_origin
 
+from flight.waypoint import Waypoint
+
 # Interdrone Imports
 from interdrone_communication.message_types import EXPECTED_SCHEMA, Message, MessageType
-from flight.waypoint import Waypoint
 
 
 def _restore_tuples(value, expected_type):

@@ -11,7 +11,6 @@ learns from camera-like images. Labels are copied unchanged.
 
 import argparse
 import random
-import shutil
 import sys
 from pathlib import Path
 
@@ -23,7 +22,9 @@ from degrade_unseen import degrade as degrade_unseen
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=123)
     ap.add_argument("--family", default="classic", choices=("classic", "mix"))
@@ -48,7 +49,9 @@ def main():
                 im = degrade(im, LEVELS[rng.choice(list(LEVELS))], rng)
             cv2.imwrite(str(dst / "images" / (img.stem + "_deg.jpg")), im)
             lab = folder.parent / "labels" / (img.stem + ".txt")
-            (dst / "labels" / (img.stem + "_deg.txt")).write_text(lab.read_text() if lab.exists() else "")
+            (dst / "labels" / (img.stem + "_deg.txt")).write_text(
+                lab.read_text() if lab.exists() else ""
+            )
             n += 1
         print(f"{folder}: {n} degraded copies -> {dst}", flush=True)
 

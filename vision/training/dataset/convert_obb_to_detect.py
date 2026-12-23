@@ -41,7 +41,9 @@ def convert_label_file(src_file, dst_file):
         if not parts:
             continue
         if len(parts) != 9:
-            raise ValueError(f"{src_file}:{line_number}: expected 9 values (class + 4 corners), got {len(parts)}")
+            raise ValueError(
+                f"{src_file}:{line_number}: expected 9 values (class + 4 corners), got {len(parts)}"
+            )
         cls = parts[0]
         corners = [float(v) for v in parts[1:]]
         box = obb_to_box(corners)
@@ -56,7 +58,9 @@ def write_preview(dst, entries):
     for image_rel, boxes in entries:
         shapes = []
         for cls, corners, (cx, cy, w, h) in boxes:
-            points = " ".join(f"{corners[i] * 100:.3f},{corners[i + 1] * 100:.3f}" for i in range(0, 8, 2))
+            points = " ".join(
+                f"{corners[i] * 100:.3f},{corners[i + 1] * 100:.3f}" for i in range(0, 8, 2)
+            )
             shapes.append(f'<polygon points="{points}" class="obb"/>')
             shapes.append(
                 f'<rect x="{(cx - w / 2) * 100:.3f}" y="{(cy - h / 2) * 100:.3f}" '
@@ -92,9 +96,15 @@ figcaption {{ font-size: 12px; margin-top: 4px; }}
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--src", default="datasets", help="OBB dataset folder with images/ and labels/")
-    parser.add_argument("--dst", default="datasets_detect", help="output folder for the detection dataset")
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--src", default="datasets", help="OBB dataset folder with images/ and labels/"
+    )
+    parser.add_argument(
+        "--dst", default="datasets_detect", help="output folder for the detection dataset"
+    )
     args = parser.parse_args()
 
     src = Path(args.src)
@@ -130,7 +140,9 @@ def main():
         preview.append(((Path("images") / rel).as_posix(), boxes))
 
     write_preview(dst, preview)
-    print(f"{len(images)} images, {total_boxes} boxes converted, {missing_labels} images without labels")
+    print(
+        f"{len(images)} images, {total_boxes} boxes converted, {missing_labels} images without labels"
+    )
     print(f"output: {dst.resolve()}")
     print(f"preview: {(dst / 'preview.html').resolve()}")
 

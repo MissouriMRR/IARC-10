@@ -37,11 +37,11 @@ except ImportError:  # pragma: no cover - environment guard
         "Install it with:  sudo apt install -y python3-opencv"
     )
 
-from picamera2 import MappedArray  # noqa: E402
-from picamera2.encoders import MJPEGEncoder  # noqa: E402
-from picamera2.outputs import FileOutput  # noqa: E402
+from picamera2 import MappedArray
+from picamera2.encoders import MJPEGEncoder
+from picamera2.outputs import FileOutput
 
-from vision.Cameras.RPICamera.RPICamera import RPICamera  # noqa: E402
+from vision.Cameras.RPICamera.RPICamera import RPICamera
 
 DEFAULT_CONFIG_PATH = os.path.join(_TESTS_DIR, "mine_detection_config.json")
 
@@ -144,10 +144,10 @@ def box_to_pixels(box, frame_w, frame_h):
     """RPICamera already returns (cx, cy, w, h) in main-stream pixels, which is
     the same frame this overlay draws into, so just convert to corners."""
     cx, cy, w, h = (float(v) for v in box)
-    x1 = int(round(cx - w / 2))
-    y1 = int(round(cy - h / 2))
-    x2 = int(round(cx + w / 2))
-    y2 = int(round(cy + h / 2))
+    x1 = int(round(cx - w / 2))  # noqa: RUF046
+    y1 = int(round(cy - h / 2))  # noqa: RUF046
+    x2 = int(round(cx + w / 2))  # noqa: RUF046
+    y2 = int(round(cy + h / 2))  # noqa: RUF046
     x1 = max(0, min(frame_w - 1, x1))
     y1 = max(0, min(frame_h - 1, y1))
     x2 = max(0, min(frame_w - 1, x2))
@@ -397,7 +397,7 @@ def main():
         cam.picam2.pre_callback = None
         try:
             cam.picam2.stop_encoder()
-        except Exception:
+        except Exception:  # noqa: S110
             pass
         cam.picam2.stop()
         detect_thread.join(timeout=2.0)
