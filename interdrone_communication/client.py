@@ -1,5 +1,6 @@
 # Outside Imports
 import asyncio
+import itertools
 import logging
 import time
 from asyncio import StreamReader, StreamWriter
@@ -12,12 +13,22 @@ from interdrone_communication.json_message_utilities import JsonMessageUtilities
 from interdrone_communication.message_types import Message, MessageType
 from state_machine.flight_settings import FlightSettings
 
-# A message that must not be lost is requeued when its socket write fails, after
-# RESEND_BACKOFF_S, doubling up to RESEND_BACKOFF_MAX_S -- and dropped after
-# MAX_RESEND_ATTEMPTS, so a dead peer can't hold the send loop forever.
+# A message that must not be lost is resent to the peer that missed it when its socket
+# write fails, after RESEND_BACKOFF_S, doubling up to RESEND_BACKOFF_MAX_S -- and dropped
+# after MAX_RESEND_ATTEMPTS (EMERGENCY_LAND and LAND never give up).
 RESEND_BACKOFF_S = 0.1
 RESEND_BACKOFF_MAX_S = 2.0
 MAX_RESEND_ATTEMPTS = 30
+
+# Sending a command to a peer cancels undelivered resends of these older ones. Receivers act
+# on whatever arrives last, so a stale ARM could re-arm a drone after a DISARM, and a stale
+# DISARM could cut the motors of a flying one.
+SUPERSEDES: dict[MessageType, set[MessageType]] = {
+    MessageType.ARM: {MessageType.DISARM},
+    MessageType.DISARM: {MessageType.ARM, MessageType.START_MISSION},
+    MessageType.LAND: {MessageType.ARM, MessageType.START_MISSION, MessageType.DISARM},
+    MessageType.EMERGENCY_LAND: {MessageType.ARM, MessageType.START_MISSION, MessageType.DISARM},
+}
 
 
 # Used by connection_pool to store TCP connections to other servers.
@@ -57,6 +68,11 @@ class Client:
 
         # Cap concurrent per message handlers to avoid unbounded task buildup (buildup kills performance).
         self.max_in_flight_message_tasks: int = 6
+
+        # Resends in progress, and the order commands were last sent to each peer (see SUPERSEDES)
+        self._resend_tasks: set[asyncio.Task[None]] = set()
+        self._send_counter: itertools.count[int] = itertools.count()
+        self._last_sent: dict[tuple[str, int, MessageType], int] = {}
 
         # Create a temporary list to update tuple with other_drones_ids
         temp_other_drones_ids: list[int] = list[int](self.other_drones_ids)
@@ -188,18 +204,78 @@ class Client:
 
         # Run all message_tasks concurrently
         if message_tasks:
-            _ = await asyncio.gather(*message_tasks, return_exceptions=True)
+            for result in await asyncio.gather(*message_tasks, return_exceptions=True):
+                if isinstance(result, Exception):
+                    logging.error("Failed to send %s: %s", message.id.name, result)
+
+    # Writes a message to the passed in server's socket
+    async def _write_message(self, server_ip: str, server_port: int, message: Message) -> None:
+        client_message_dump: str = JsonMessageUtilities.message_to_json(message=message)
+        # Get the connection passed in ip and port
+        conn = await self._get_or_create_connection(server_ip, server_port)
+
+        async with conn.lock:  # conn.lock is used to reserve the socket so two threads/tasks don't send data at the same time
+            conn.writer.write((client_message_dump + "\n").encode())
+            await conn.writer.drain()
+
+    # Whether a command that replaces this one has been sent to the same peer since
+    def _superseded(
+        self, server_ip: str, server_port: int, message_id: MessageType, sent: int
+    ) -> bool:
+        return any(
+            message_id in older and self._last_sent.get((server_ip, server_port, newer), -1) > sent
+            for newer, older in SUPERSEDES.items()
+        )
+
+    # Keeps trying to deliver a message to the one peer that missed it
+    async def _resend(self, server_ip: str, server_port: int, message: Message, sent: int) -> None:
+        delay = RESEND_BACKOFF_S
+        for attempt in itertools.count(1):
+            if attempt > MAX_RESEND_ATTEMPTS and message.id not in (
+                MessageType.EMERGENCY_LAND,
+                MessageType.LAND,
+            ):
+                logging.warning(
+                    "Giving up on %s to %s:%s after %d resends",
+                    message.id.name,
+                    server_ip,
+                    server_port,
+                    attempt - 1,
+                )
+                return
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, RESEND_BACKOFF_MAX_S)
+            try:
+                # Connecting can take a second, so do it before checking for a newer command
+                await self._get_or_create_connection(server_ip, server_port)
+                if self._superseded(server_ip, server_port, message.id, sent):
+                    logging.info(
+                        "Dropping undelivered %s to %s:%s: replaced by a newer command",
+                        message.id.name,
+                        server_ip,
+                        server_port,
+                    )
+                    return
+                await self._write_message(server_ip, server_port, message)
+            except Exception as e:
+                logging.debug("Resend %d of %s failed: %s", attempt, message.id.name, e)
+                await self._drop_connection(server_ip, server_port)
+            else:
+                logging.info(
+                    "Delivered %s to %s:%s on resend %d",
+                    message.id.name,
+                    server_ip,
+                    server_port,
+                    attempt,
+                )
+                return
 
     # Takes Message and sends it to passed in server
     async def send_data_async(self, server_ip: str, server_port: int, message: Message) -> None:
+        sent = next(self._send_counter)
+        self._last_sent[(server_ip, server_port, message.id)] = sent
         try:
-            client_message_dump: str = JsonMessageUtilities.message_to_json(message=message)
-            # Get the connection passed in ip and port
-            conn = await self._get_or_create_connection(server_ip, server_port)
-
-            async with conn.lock:  # conn.lock is used to reserve the socket so two threads/tasks don't send data at the same time
-                conn.writer.write((client_message_dump + "\n").encode())
-                await conn.writer.drain()
+            await self._write_message(server_ip, server_port, message)
 
         except (  # noqa: UP041
             asyncio.TimeoutError,
@@ -225,8 +301,7 @@ class Client:
                 MessageType.RECONFIRM_WAYPOINTS,
                 MessageType.EMERGENCY_LAND,
                 MessageType.LAND,
-                # Mission data a drone can't safely lose: a drone that never hears of a
-                # mine plans through it.
+                # Mission data a drone can't safely lose
                 MessageType.SHARE_PHOTOS,
                 MessageType.CROSS_PAIR_MINE_RELAY,
             }
@@ -244,30 +319,11 @@ class Client:
                         )
                     )
                 case _ if message.id in messages_that_need_resend:
-                    # Back off, and give up on a peer that stays unreachable, so a dead
-                    # drone can't hold the send loop (EMERGENCY_LAND and LAND never give up).
-                    # The count rides on the message itself (not serialized: not a field).
-                    attempt = getattr(message, "resend_attempts", 0) + 1
-                    uncapped = message.id in (MessageType.EMERGENCY_LAND, MessageType.LAND)
-                    if attempt > MAX_RESEND_ATTEMPTS and not uncapped:
-                        logging.warning(
-                            "Giving up on %s to %s after %d attempts",
-                            message.id.name,
-                            message.drones_to_send_data,
-                            attempt - 1,
-                        )
-                    else:
-                        message.resend_attempts = attempt
-                        logging.debug(
-                            "Failed to send %s to %s; requeueing (attempt %d)",
-                            message.id.name,
-                            message.drones_to_send_data,
-                            attempt,
-                        )
-                        delay = min(RESEND_BACKOFF_S * 2 ** (attempt - 1), RESEND_BACKOFF_MAX_S)
-                        asyncio.get_running_loop().call_later(
-                            delay, self.client_in_data.put_nowait, message
-                        )
+                    resend_task = asyncio.create_task(
+                        self._resend(server_ip, server_port, message, sent)
+                    )
+                    self._resend_tasks.add(resend_task)
+                    resend_task.add_done_callback(self._resend_tasks.discard)
                 case _:
                     # Everything else is dropped here. That is fine for a stream like
                     # POSITION_REPORT, but an app-bound reply is the only thing the app
