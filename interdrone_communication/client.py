@@ -354,8 +354,9 @@ class Client:
         key = (server_ip, server_port)
         conn = self.connection_pool.get(key)
 
-        # If connection already exists, return it
-        if conn is not None and not conn.writer.is_closing():
+        # If connection already exists, return it. at_eof() means the peer closed its end: a
+        # write would still succeed, but the message would be lost.
+        if conn is not None and not conn.writer.is_closing() and not conn.reader.at_eof():
             conn.last_used = time.monotonic()
             return conn
 
