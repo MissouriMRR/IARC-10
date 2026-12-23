@@ -173,8 +173,8 @@ class FlightSettings:
         title: str = DEFAULT_RUN_TITLE,
         description: str = DEFAULT_RUN_DESCRIPTION,
         drone_ID: int = 1,
-        drones_in_mission: list[int] = [1, 2, 3, 4],  # noqa: B006
-        drone_info: list[mission_config.DroneInfo] = [],  # noqa: B006
+        drones_in_mission: list[int] | None = None,
+        drone_info: list[mission_config.DroneInfo] | None = None,
         app_IP: str = "",
         app_port: int = 0,
         app_latitude: float = 0.0,
@@ -184,7 +184,7 @@ class FlightSettings:
         mission_corners: list[dict[str, float]] | None = None,
         max_height: float = 10,
         mission_altitude_m: float = 2.0,
-        start_coord: dict = {},  # noqa: B006
+        start_coord: dict | None = None,
         mission_type: str = "",
         sim_mode: SimMode = SimMode.REAL,
         mission_data_path: str = "flight/data/golf_data.json",
@@ -218,12 +218,14 @@ class FlightSettings:
         self.__gps_lat_offset: float = gps_lat_offset
         self.__gps_lon_offset: float = gps_lon_offset
         self.__current_drone_ID = drone_ID
-        self.__drones_in_mission: list[int] = list(drones_in_mission)
-        self.__drone_info: list[mission_config.DroneInfo] = list(drone_info)
+        self.__drones_in_mission: list[int] = (
+            [1, 2, 3, 4] if drones_in_mission is None else list(drones_in_mission)
+        )
+        self.__drone_info: list[mission_config.DroneInfo] = list(drone_info or [])
         self.__mission_field_corners: list[dict[str, float]] = mission_corners or []
         self.__max_flight_height: float = max_height
         self.__mission_altitude_m: float = mission_altitude_m
-        self.__start_coord: dict = start_coord
+        self.__start_coord: dict = start_coord or {}
         self.__sim_mode: SimMode = sim_mode
         self.__mission_data_path: str = mission_data_path
         self.__mission_type: str = mission_type
