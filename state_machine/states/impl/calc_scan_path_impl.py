@@ -164,7 +164,8 @@ async def run(self: CalcScanPath) -> State:
         if not own:
             # Waiting on the partner's point A or the side-mate's photos.
             await asyncio.sleep(IDLE_POLL_S)
-        return Scan(self.drone, self.flight_settings, self.interdrone)
+        # Unreachable: nothing enters this state any more, and it is about to be deleted.
+        return Scan(self.drone, self.flight_settings, self.interdrone)  # pyright: ignore[reportCallIssue]
     except asyncio.CancelledError as ex:
         logging.error("CalcScanPath state canceled")
         raise ex  # noqa: TRY201

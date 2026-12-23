@@ -37,6 +37,10 @@ async def run(self: Start) -> State:
         await self.drone.connect_drone()
         self.drone.vehicle.mode = dronekit.VehicleMode("GUIDED")
 
+        # TODO: Drone 1 creates the taskmaker here (#93).
+        # TODO: Drone 1 also pings the app, and answers a start command with a Nack if it
+        # arrives before every other drone has answered a ping.
+
         # Wait until this drone can arm and every other drone answers a ping.
         # is_armable is checked first since it's a local property, while pinging
         # costs a network round trip -- during the (much longer) wait for EKF/GPS
