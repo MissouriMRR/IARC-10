@@ -634,6 +634,14 @@
         ],
         "./interdrone_communication/client.py": [
             {
+                "code": "reportImportCycles",
+                "range": {
+                    "startColumn": 0,
+                    "endColumn": 0,
+                    "lineCount": 1
+                }
+            },
+            {
                 "code": "reportImplicitStringConcatenation",
                 "range": {
                     "startColumn": 28,
