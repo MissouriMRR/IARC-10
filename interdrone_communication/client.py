@@ -40,6 +40,14 @@ class PersistentConnection:
     last_used: float
 
 
+# A message waiting to be resent to one peer
+@dataclass
+class PendingResend:
+    message: Message
+    sent: int
+    attempts: int = 0
+
+
 class Client:
     # Client Class constructor. Used to pass in JSON Data
     def __init__(
@@ -69,8 +77,15 @@ class Client:
         # Cap concurrent per message handlers to avoid unbounded task buildup (buildup kills performance).
         self.max_in_flight_message_tasks: int = 6
 
-        # Resends in progress, and the order commands were last sent to each peer (see SUPERSEDES)
+        # Connection attempts in progress, shared by every message to the same peer
+        self._connecting: dict[tuple[str, int], asyncio.Task[PersistentConnection]] = {}
+
+        # Undelivered messages per peer, oldest first. A peer has an entry only while its one
+        # _resend_loop task is running.
+        self._pending_resends: dict[tuple[str, int], list[PendingResend]] = {}
         self._resend_tasks: set[asyncio.Task[None]] = set()
+
+        # The order commands were last sent to each peer (see SUPERSEDES)
         self._send_counter: itertools.count[int] = itertools.count()
         self._last_sent: dict[tuple[str, int, MessageType], int] = {}
 
@@ -208,15 +223,32 @@ class Client:
                 if isinstance(result, Exception):
                     logging.error("Failed to send %s: %s", message.id.name, result)
 
-    # Writes a message to the passed in server's socket
-    async def _write_message(self, server_ip: str, server_port: int, message: Message) -> None:
+    # Writes a message to the passed in server's socket. Returns False without writing if a
+    # newer command has replaced it.
+    async def _write_message(
+        self, server_ip: str, server_port: int, message: Message, sent: int
+    ) -> bool:
         client_message_dump: str = JsonMessageUtilities.message_to_json(message=message)
         # Get the connection passed in ip and port
         conn = await self._get_or_create_connection(server_ip, server_port)
 
-        async with conn.lock:  # conn.lock is used to reserve the socket so two threads/tasks don't send data at the same time
-            conn.writer.write((client_message_dump + "\n").encode())
-            await conn.writer.drain()
+        try:
+            async with conn.lock:  # conn.lock is used to reserve the socket so two threads/tasks don't send data at the same time
+                # Connecting can take a second, so only check for a newer command now
+                if self._superseded(server_ip, server_port, message.id, sent):
+                    logging.info(
+                        "Dropping undelivered %s to %s:%s: replaced by a newer command",
+                        message.id.name,
+                        server_ip,
+                        server_port,
+                    )
+                    return False
+                conn.writer.write((client_message_dump + "\n").encode())
+                await conn.writer.drain()
+        except Exception:
+            await self._drop_connection(server_ip, server_port, conn)
+            raise
+        return True
 
     # Whether a command that replaces this one has been sent to the same peer since
     def _superseded(
@@ -227,55 +259,73 @@ class Client:
             for newer, older in SUPERSEDES.items()
         )
 
-    # Keeps trying to deliver a message to the one peer that missed it
-    async def _resend(self, server_ip: str, server_port: int, message: Message, sent: int) -> None:
+    # Hands a message to the peer's resend loop, starting the loop if it isn't running
+    def _queue_resend(self, server_ip: str, server_port: int, message: Message, sent: int) -> None:
+        key = (server_ip, server_port)
+        pending = self._pending_resends.get(key)
+        if pending is not None:
+            pending.append(PendingResend(message, sent))
+            return
+        self._pending_resends[key] = [PendingResend(message, sent)]
+        resend_task = asyncio.create_task(self._resend_loop(server_ip, server_port))
+        self._resend_tasks.add(resend_task)
+        resend_task.add_done_callback(self._resend_tasks.discard)
+
+    # Keeps trying to deliver one peer's undelivered messages, in order, until none are left
+    async def _resend_loop(self, server_ip: str, server_port: int) -> None:
+        key = (server_ip, server_port)
+        pending = self._pending_resends[key]
         delay = RESEND_BACKOFF_S
-        for attempt in itertools.count(1):
-            if attempt > MAX_RESEND_ATTEMPTS and message.id not in (
+        try:
+            while pending:
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, RESEND_BACKOFF_MAX_S)
+                for resend in pending:
+                    resend.attempts += 1
+                try:
+                    while pending:
+                        resend = pending[0]
+                        if await self._write_message(
+                            server_ip, server_port, resend.message, resend.sent
+                        ):
+                            logging.info(
+                                "Delivered %s to %s:%s on resend %d",
+                                resend.message.id.name,
+                                server_ip,
+                                server_port,
+                                resend.attempts,
+                            )
+                        pending.pop(0)
+                except Exception as e:
+                    logging.debug("Resend to %s:%s failed: %r", server_ip, server_port, e)
+                    self._drop_expired_resends(server_ip, server_port, pending)
+        finally:
+            del self._pending_resends[key]
+
+    # Gives up on messages that have used all their resends
+    def _drop_expired_resends(
+        self, server_ip: str, server_port: int, pending: list[PendingResend]
+    ) -> None:
+        for resend in list(pending):
+            if resend.attempts >= MAX_RESEND_ATTEMPTS and resend.message.id not in (
                 MessageType.EMERGENCY_LAND,
                 MessageType.LAND,
             ):
                 logging.warning(
                     "Giving up on %s to %s:%s after %d resends",
-                    message.id.name,
+                    resend.message.id.name,
                     server_ip,
                     server_port,
-                    attempt - 1,
+                    resend.attempts,
                 )
-                return
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, RESEND_BACKOFF_MAX_S)
-            try:
-                # Connecting can take a second, so do it before checking for a newer command
-                await self._get_or_create_connection(server_ip, server_port)
-                if self._superseded(server_ip, server_port, message.id, sent):
-                    logging.info(
-                        "Dropping undelivered %s to %s:%s: replaced by a newer command",
-                        message.id.name,
-                        server_ip,
-                        server_port,
-                    )
-                    return
-                await self._write_message(server_ip, server_port, message)
-            except Exception as e:
-                logging.debug("Resend %d of %s failed: %s", attempt, message.id.name, e)
-                await self._drop_connection(server_ip, server_port)
-            else:
-                logging.info(
-                    "Delivered %s to %s:%s on resend %d",
-                    message.id.name,
-                    server_ip,
-                    server_port,
-                    attempt,
-                )
-                return
+                pending.remove(resend)
 
     # Takes Message and sends it to passed in server
     async def send_data_async(self, server_ip: str, server_port: int, message: Message) -> None:
         sent = next(self._send_counter)
         self._last_sent[(server_ip, server_port, message.id)] = sent
         try:
-            await self._write_message(server_ip, server_port, message)
+            await self._write_message(server_ip, server_port, message, sent)
 
         except (  # noqa: UP041
             asyncio.TimeoutError,
@@ -287,7 +337,6 @@ class Client:
             # below rather than falling through to the generic handler.
             OSError,
         ):
-            await self._drop_connection(server_ip, server_port)
             # Messages that need to be resent if they fail to send
             messages_that_need_resend: set[MessageType] = {
                 MessageType.ARM,
@@ -319,11 +368,7 @@ class Client:
                         )
                     )
                 case _ if message.id in messages_that_need_resend:
-                    resend_task = asyncio.create_task(
-                        self._resend(server_ip, server_port, message, sent)
-                    )
-                    self._resend_tasks.add(resend_task)
-                    resend_task.add_done_callback(self._resend_tasks.discard)
+                    self._queue_resend(server_ip, server_port, message, sent)
                 case _:
                     # Everything else is dropped here. That is fine for a stream like
                     # POSITION_REPORT, but an app-bound reply is the only thing the app
@@ -344,7 +389,6 @@ class Client:
                 )
 
         except Exception as e:
-            await self._drop_connection(server_ip, server_port)
             raise Exception(f"Error connecting to {server_ip}:{server_port}: {e!s}")  # noqa: TRY002
 
     # Used to get or create a TCP connection to a specific ip and port
@@ -360,7 +404,17 @@ class Client:
             conn.last_used = time.monotonic()
             return conn
 
-        # Else, establish a new connection
+        # Else, establish a new connection, or wait for the attempt already in progress
+        connecting = self._connecting.get(key)
+        if connecting is None:
+            connecting = asyncio.create_task(self._connect(server_ip, server_port))
+            self._connecting[key] = connecting
+            connecting.add_done_callback(lambda _: self._connecting.pop(key, None))
+        return await asyncio.shield(connecting)
+
+    # Opens a new TCP connection to a specific ip and port, replacing any stale one
+    async def _connect(self, server_ip: str, server_port: int) -> PersistentConnection:
+        await self._drop_connection(server_ip, server_port)
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(server_ip, server_port), timeout=1.0
         )
@@ -370,15 +424,22 @@ class Client:
             lock=asyncio.Lock(),
             last_used=time.monotonic(),
         )
-        self.connection_pool[key] = conn
+        self.connection_pool[(server_ip, server_port)] = conn
         return conn  # Return new connections
 
-    # Used to kill a TCP connection to a specific ip and port
-    async def _drop_connection(self, server_ip: str, server_port: int) -> None:
+    # Used to kill a TCP connection to a specific ip and port. Pass conn to kill that connection
+    # only, and not a newer one that has replaced it in the pool.
+    async def _drop_connection(
+        self, server_ip: str, server_port: int, conn: PersistentConnection | None = None
+    ) -> None:
         key = (server_ip, server_port)
-        conn = self.connection_pool.pop(key, None)
+        pooled = self.connection_pool.get(key)
+        if conn is None:
+            conn = pooled
         if conn is None:
             return
+        if conn is pooled:
+            del self.connection_pool[key]
         # Tearing down a socket whose peer already died raises the same error that got us
         # here (on Windows, ConnectionResetError [WinError 64]). This must never propagate:
         # callers rely on _drop_connection to run to completion before they retry/NACK, and
