@@ -1,15 +1,53 @@
 """Implements the behavior of the Start state."""
 
 import asyncio
+import json
 import logging
+import os
 import time
 
 import dronekit
 
+from state_machine.flight_settings import SimMode
 from state_machine.interdrone import CMD_MSG, get_input_or
 from state_machine.states.start import Start
 from state_machine.states.state import State
 from state_machine.states.takeoff import Takeoff
+from vision.Cameras.baseCamera import BaseCamera
+
+# Paths in these configs are relative to the repo root, since that is the service
+# WorkingDirectory.
+VISION_CONFIG_PATH = "./vision/config.json"
+AIRSIM_VISION_CONFIG_PATH = "./vision/airsim_config.json"
+
+
+def _open_camera(sim_mode: SimMode | None) -> BaseCamera:
+    """
+    Open the camera for this sim mode and load its model.
+
+    Blocks for seconds (up to about a minute on a Pi), so run it in a thread.
+    """
+    airsim: bool = sim_mode is SimMode.AIRSIM
+    with open(AIRSIM_VISION_CONFIG_PATH if airsim else VISION_CONFIG_PATH) as config_file:
+        vision_config = json.load(config_file)
+
+    # Checked here because ultralytics tries to download a missing model instead of failing.
+    model_path: str = vision_config["modelPath"]
+    if not os.path.isfile(model_path):
+        raise FileNotFoundError(f"Camera model file not found: {os.path.abspath(model_path)}")
+
+    # Imported here, not at module level: picamera2 only exists on a Pi, and run.py has to
+    # start on machines without a camera.
+    if airsim:
+        from vision.Cameras.MrrsimCamera.MrrsimCamera import MrrsimCamera
+
+        camera = MrrsimCamera(vision_config)
+    else:
+        from vision.Cameras.RPICamera.RPICamera import RPICamera
+
+        camera = RPICamera(vision_config)
+    camera.initialize_camera()
+    return camera
 
 
 async def run(self: Start) -> State:
@@ -17,7 +55,7 @@ async def run(self: Start) -> State:
     Implements the run method for the Start state.
 
     This method establishes a connection with the drone, waits for the drone to be
-    discovered, ensures the drone has a global position estimate, arms the drone,
+    discovered, opens the camera, ensures the drone has a global position estimate, arms the drone,
     and transitions to the Takeoff state.
 
     Returns
@@ -36,6 +74,14 @@ async def run(self: Start) -> State:
 
         await self.drone.connect_drone()
         self.drone.vehicle.mode = dronekit.VehicleMode("GUIDED")
+
+        # Open the camera async so it's ready when flight starts
+        try:
+            self.drone.camera = await asyncio.to_thread(_open_camera, self.flight_settings.sim_mode)
+            logging.info("Camera ready")
+        except Exception:
+            # Not fatal: a plain TAKEOFF doesn't need the camera. Takeoff refuses a mission.
+            logging.exception("Camera setup failed -- this drone will refuse START_MISSION")
 
         # TODO: Drone 1 creates the taskmaker here (#93).
         # TODO: Drone 1 also pings the app, and answers a start command with a Nack if it
