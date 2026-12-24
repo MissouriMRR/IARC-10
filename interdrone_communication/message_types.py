@@ -10,23 +10,27 @@ from flight.waypoint import Waypoint
 
 
 class MessageType(Enum):
+    # Retired IDs: never reuse them, the app and drones on older code may still send them.
+    #   400 APP_TEST, 410 SET_SCAN_STATUS, 412 SET_HOVER_STATUS,
+    #   421 SEND_APP_SCANNING_ERROR, 505 SERVER_DEFAULT_RESPONSE,
+    #   535-537 START_DEMO, START_DEMO_ACK, DEMO_DONE,
+    #   565-566 SURVEY_START and its ack, 570-571 SURVEY_END and its ack,
+    #   580-581 FIELD_CHECKSUM and its ack, 585-586 MISSION_END and its ack,
+    #   590-591 SEND_SEEN and its ack, 595 ASSIGN_WORK, 597-599 MISC2-4,
+    #   600-610 last year's two-sided planner (CROSS_PAIR_*, PAIR_SCAN_DONE, SIDE_JOB)
     UNKNOWN = 0
     # App
-    APP_TEST = 400
     APP_CONFIG = 401
     APP_DEBUG = 402
-    SET_SCAN_STATUS = 410
-    SET_HOVER_STATUS = 412
     REQUEST_MAP_DATA = 414
     REQUEST_DRONE_LOCATIONS = 415
     REQUEST_SWARM_STATUS = 416
     SEND_PATHS_TO_APP = 420
-    SEND_APP_SCANNING_ERROR = 421
     SEND_DRONE_LOCATIONS = 425
     SEND_SWARM_STATUS = 426
     SEND_APP_COORDS = 435
     SEND_APP_COORDS_ACK = 436
-    SEND_GROUND_TRUTH_COORDS = 440
+    SEND_GROUND_TRUTH_COORDS = 440  # Can refactor this message for sending starting mind box
     SEND_GROUND_TRUTH_COORDS_ACK = 441
     COMMAND_OFFSET_DISTRIBUTION = 442
     COMMAND_OFFSET_DISTRIBUTION_ACK = 443
@@ -35,7 +39,6 @@ class MessageType(Enum):
 
     # Interdrone Communication
     HEARTBEAT = 504
-    SERVER_DEFAULT_RESPONSE = 505
     SPEED_TEST_REQUEST = 513
     SPEED_TEST_RESPONSE = 514
     REQUEST_DRONE_STATUS = 516
@@ -49,7 +52,6 @@ class MessageType(Enum):
     PING_NACK = 527
     START_TAKEOFF = 530
     START_TAKEOFF_ACK = 531
-    # 535-537 retired (START_DEMO, START_DEMO_ACK, DEMO_DONE: the POIF demo): don't reuse.
     START_MISSION = 540
     START_MISSION_ACK = 541
     NEW_WAYPOINTS = 545
@@ -60,38 +62,8 @@ class MessageType(Enum):
     EMERGENCY_LAND = 555
     LAND = 556
     RECONFIRM_WAYPOINTS = 560
-    SURVEY_START = 565
-    SURVEY_START_ACK = 566
-    SURVEY_END = 570
-    SURVEY_END_ACK = 571
     SHARE_PHOTOS = 575
     SHARE_PHOTOS_ACK = 576
-    FIELD_CHECKSUM = 580
-    FIELD_CHECKSUM_ACK = 581
-    MISSION_END = 585
-    MISSION_END_ACK = 586
-    SEND_SEEN = 590
-    SEND_SEEN_ACK = 591
-    # 595 retired (was SEND_SEGMENT_B_WAYPOINTS / ASSIGN_WORK: every drone now plans itself)
-
-    # Placeholder messages
-    MISC2 = 597
-    MISC3 = 598
-    MISC4 = 599
-
-    # CROSS-PAIR: between the two sides (FlightSettings.side_drones /
-    # partner_side_drones) working the field from opposite ends and meeting in the
-    # middle. Sent to every drone of the other side, so each copy of its planner hears.
-    CROSS_PAIR_MINE_RELAY = 600
-    CROSS_PAIR_MINE_RELAY_ACK = 601
-    # 602-603 retired (the legacy planner's CROSS_PAIR_PATCHED_SPAN and its ack): don't reuse.
-    CROSS_PAIR_POINT_A = 604  # a side's speaker -> the other side: its point A (lossy)
-    CROSS_PAIR_COVERAGE = 605  # any drone -> the other side: one photo footprint (lossy)
-    CROSS_PAIR_CHAIN = 606  # top side's speaker -> bottom side: its finished route
-    CROSS_PAIR_CHAIN_ACK = 607  # drone 1 -> top side: joined, you're released
-    # 608 retired (was PAIR_SCAN_DONE: every drone knows from its own planner when it is done)
-    CROSS_PAIR_MINE_SYNC = 609  # a side's speaker -> the other side: every mine it knows
-    SIDE_JOB = 610  # drone -> its side-mate: the job it is working on
 
 
 SchemaFieldType: TypeAlias = (  # noqa: UP040
@@ -108,12 +80,6 @@ EXPECTED_SCHEMA: Final[dict[MessageType, dict[str, Any]]] = {
         "data": dict[str, object],
     },
     # For app messages, use (0) for drones_to_send_data too if you wish to send data to the app
-    MessageType.APP_TEST: {
-        "id": MessageType.APP_TEST,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        "data": dict[str, object],  # TODO REMOVE DATA HERE
-    },
     MessageType.APP_CONFIG: {
         "id": MessageType.APP_CONFIG,
         "drones_to_send_data": tuple[int, ...],
@@ -126,19 +92,6 @@ EXPECTED_SCHEMA: Final[dict[MessageType, dict[str, Any]]] = {
         "drones_to_send_data": tuple[int, ...],
         "sender_id": int,
         "embedded_debug_message": str,
-    },
-    MessageType.SET_SCAN_STATUS: {
-        "id": MessageType.SET_SCAN_STATUS,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        "set_scan_status": bool,
-    },
-    MessageType.SET_HOVER_STATUS: {
-        "id": MessageType.SET_HOVER_STATUS,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        "set_hover_status": bool,
-        "height": float,
     },
     MessageType.REQUEST_MAP_DATA: {
         "id": MessageType.REQUEST_MAP_DATA,
@@ -183,21 +136,8 @@ EXPECTED_SCHEMA: Final[dict[MessageType, dict[str, Any]]] = {
         "drone1_data": dict[str, list[int | float]],  # Contains latLong and xYCoords
         "drone2_data": dict[str, list[int | float]],
     },
-    MessageType.SEND_APP_SCANNING_ERROR: {
-        "id": MessageType.SEND_APP_SCANNING_ERROR,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        "errorType": int,
-        "error_message": str,
-    },
     MessageType.HEARTBEAT: {
         "id": MessageType.HEARTBEAT,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        "payload": str,
-    },
-    MessageType.SERVER_DEFAULT_RESPONSE: {
-        "id": MessageType.SERVER_DEFAULT_RESPONSE,
         "drones_to_send_data": tuple[int, ...],
         "sender_id": int,
         "payload": str,
@@ -405,26 +345,6 @@ EXPECTED_SCHEMA: Final[dict[MessageType, dict[str, Any]]] = {
         "all_waypoints": list[Waypoint],
         "need_response": bool,
     },
-    MessageType.SURVEY_START: {
-        "id": MessageType.SURVEY_START,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    MessageType.SURVEY_START_ACK: {
-        "id": MessageType.SURVEY_START_ACK,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    MessageType.SURVEY_END: {
-        "id": MessageType.SURVEY_END,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    MessageType.SURVEY_END_ACK: {
-        "id": MessageType.SURVEY_END_ACK,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
     MessageType.SHARE_PHOTOS: {
         "id": MessageType.SHARE_PHOTOS,
         "drones_to_send_data": tuple[int, ...],
@@ -438,131 +358,6 @@ EXPECTED_SCHEMA: Final[dict[MessageType, dict[str, Any]]] = {
         "id": MessageType.SHARE_PHOTOS_ACK,
         "drones_to_send_data": tuple[int, ...],
         "sender_id": int,
-    },
-    MessageType.FIELD_CHECKSUM: {
-        "id": MessageType.FIELD_CHECKSUM,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        # Field.mineHash() -- a sha256 hexdigest, not a plain int checksum
-        # (this field used to be typed int, before mineHash existed and
-        # before this message had a real sender or receiver at all).
-        "checksum": str,
-    },
-    MessageType.FIELD_CHECKSUM_ACK: {
-        "id": MessageType.FIELD_CHECKSUM_ACK,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        # Whether the receiver's own Field.mineHash() matched the sent
-        # checksum -- lets the sender log a mismatch without needing its
-        # own copy of the receiver's hash.
-        "matched": bool,
-    },
-    MessageType.MISSION_END: {
-        "id": MessageType.MISSION_END,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    MessageType.MISSION_END_ACK: {
-        "id": MessageType.MISSION_END_ACK,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    MessageType.SEND_SEEN: {
-        "id": MessageType.SEND_SEEN,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        "seen": bytes,
-    },
-    MessageType.SEND_SEEN_ACK: {
-        "id": MessageType.SEND_SEEN_ACK,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    MessageType.MISC2: {
-        "id": MessageType.MISC2,  # Change name when implemented
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        "mines": list[tuple[int, int]],
-    },
-    MessageType.MISC3: {
-        "id": MessageType.MISC3,  # Change name when implemented
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    MessageType.MISC4: {
-        "id": MessageType.MISC4,  # Change name when implemented
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-    },
-    # CROSS-PAIR: the discovering pair's own report of a mine to the OTHER
-    # pair/solo drone.
-    MessageType.CROSS_PAIR_MINE_RELAY: {
-        "id": MessageType.CROSS_PAIR_MINE_RELAY,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        "mine_lat": float,
-        "mine_lon": float,
-        # The sender's position-derived id for the mine, echoed back in the ack.
-        "relay_id": str,
-    },
-    MessageType.CROSS_PAIR_MINE_RELAY_ACK: {
-        "id": MessageType.CROSS_PAIR_MINE_RELAY_ACK,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        # Echoed back so the sender can match this ack to the relay that
-        # prompted it -- sent the moment the relay is QUEUED (see
-        # Drone.pending_cross_pair_mines), not once it's actually
-        # processed by CalcScanPath.
-        "relay_id": str,
-    },
-    MessageType.CROSS_PAIR_POINT_A: {
-        "id": MessageType.CROSS_PAIR_POINT_A,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        "lat": float,
-        "lon": float,
-    },
-    MessageType.CROSS_PAIR_COVERAGE: {
-        "id": MessageType.CROSS_PAIR_COVERAGE,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        # The photo's ground footprint, 4 (lat, lon) corners in perimeter order.
-        "corners": list[tuple[float, float]],
-    },
-    MessageType.CROSS_PAIR_CHAIN: {
-        "id": MessageType.CROSS_PAIR_CHAIN,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        # (lat, lon) points, from the sender's entry to where it met drone 1's side.
-        "route": list[tuple[float, float]],
-        # Whether the sender's side is fully checked.
-        "complete": bool,
-        # The sender's mine_hash(): drone 1 joins only when its own matches, i.e. both
-        # routes were planned around the same mines.
-        "mine_hash": str,
-    },
-    MessageType.CROSS_PAIR_CHAIN_ACK: {
-        "id": MessageType.CROSS_PAIR_CHAIN_ACK,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        # The mine_hash the join was made with: the end-side lead leaves only on an ack
-        # matching its own current hash, so an ack for an older mine set can't release it.
-        "mine_hash": str,
-    },
-    MessageType.CROSS_PAIR_MINE_SYNC: {
-        "id": MessageType.CROSS_PAIR_MINE_SYNC,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        # Every mine the sender knows, (lat, lon). The receiver adds any it lacks: repairs a
-        # lost CROSS_PAIR_MINE_RELAY, so the two mine hashes converge.
-        "mines": list[tuple[float, float]],
-    },
-    MessageType.SIDE_JOB: {
-        "id": MessageType.SIDE_JOB,
-        "drones_to_send_data": tuple[int, ...],
-        "sender_id": int,
-        # (group, key, (x, y)) in local feet, or None (planner-defined; the planner is being rebuilt).
-        "job": Any,
     },
 }
 

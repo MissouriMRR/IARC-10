@@ -25,13 +25,13 @@ still needs is in the TODO comments in `state_machine/states/impl/`.
 - **Flight time limit.** Only `PathedFlight` checks `max_flight_time`. `AwaitingTask` must check it
   once it stops going straight to `Land`.
 
-**Left over from last year's planner**, to remove with its messages in #85:
-- `Drone.planner`, `replan_needed`, `pending_*`, `peer_jobs`, `partner_route*`, `route_joined` and
-  `joined_mine_hash`. Interdrone handlers fill or read them, but no state does.
-- `Drone.mission_path` and `get_mission_iarc_path()`. Nothing fills `mission_path`, so the app's
-  map request always answers "not ready". The taskmaker may want to reuse these.
-- The senders for `SIDE_JOB`, `CROSS_PAIR_*`, `SHARE_PHOTOS` and `FIELD_CHECKSUM`, and
-  `FlightSettings.partner_side_drones`.
+**Kept from last year for the taskmaker** (the rest went with its messages in #85):
+- `Drone.mission_path`, `Drone.planner` and `get_mission_iarc_path()`. Nothing fills them, so the
+  app's map request always answers "not ready".
+- `SHARE_PHOTOS`. Nothing sends it, and receivers only log the reports and ack. #77 may reuse it to
+  send photo corners back to drone 1.
+- The waypoint messages (`NEW_WAYPOINTS`, `REACHED_WAYPOINT`, `RECONFIRM_WAYPOINTS`). Only
+  `tests/networking_test.py` sends them.
 - The POSITION_REPORT stream (`Interdrone.stream_positions`, started in Takeoff's mission branch)
   is stored on `DroneState.set_live_position` and read by nothing, but costs mesh bandwidth.
   The taskmaker may want it, to give each drone its nearest task.
@@ -40,7 +40,7 @@ still needs is in the TODO comments in `state_machine/states/impl/`.
 
 ## 2. Interdrone messaging
 
-`state_machine/interdrone.py` (~2100 lines) plus `interdrone_communication/`.
+`state_machine/interdrone.py` (~1600 lines) plus `interdrone_communication/`.
 
 ### 2.1 The receive loop has no exception guard _(issue)_
 `Interdrone.interdrone_loop` is `try: while True: ... except KeyboardInterrupt`. Asyncio never
@@ -80,8 +80,8 @@ marked `TODO GET RID OF THIS SOON`), but only `PING_ACK`, `PING_NACK`, `SEND_GPS
 flight.
 **Direction.** Mailbox only the request/response types that need one.
 
-### 2.6 The dispatch is one ~670-line `match` with no default _(issue)_
-41 cases in `interdrone_loop`, no `case _:`, so unhandled or `UNKNOWN` messages vanish without a
+### 2.6 The dispatch is one ~525-line `match` with no default _(issue)_
+31 cases in `interdrone_loop`, no `case _:`, so unhandled or `UNKNOWN` messages vanish without a
 log. Several bodies are near-duplicates (the "set one DroneState flag from the sender" acks; the
 "promote cmd_msg, drone 1 fans out, else ack" commands; the drone-1 relays). The file also mixes
 four jobs: console input (`get_input_or`), message encoders, state-machine control
@@ -105,15 +105,14 @@ log-on-miss done once in the loop; then split the file along those seams.
   the handlers, and the "deliberately unacked" notes are in docstrings. `ARM_ACK` and
   `START_MISSION_ACK` are themselves resent. One table beside `EXPECTED_SCHEMA` would make it explicit.
 
-### 2.8 Unused message types and senders _(issue: coordinate with the app team, IDs are shared)_
-- Send helpers with no callers and no receive case: `send_survey_start/ack/end/end_ack`,
-  `send_mission_end/_ack`, `send_seen/_ack`.
-- Never assigned: `CMD_MSG.SURVEY_START`, `CMD_MSG.MISSION_DONE`.
-- Schemas neither sent nor handled by the flight code: `APP_TEST`, `SET_SCAN_STATUS`,
-  `SET_HOVER_STATUS`, `REQUEST_DRONE_LOCATIONS`, `SEND_DRONE_LOCATIONS` (which also hardcodes two
-  drones), `SEND_APP_SCANNING_ERROR`, `MISC2-4`.
-- `HEARTBEAT`, `SERVER_DEFAULT_RESPONSE` and `SPEED_TEST_*` are used by the standalone tools; keep
-  them.
+### 2.8 The app still uses retired messages _(issue: coordinate with the app team, IDs are shared)_
+- Retired IDs are listed in `MessageType` (`message_types.py`). A drone that receives one treats it
+  as `UNKNOWN` and ignores it.
+- The app still sends `SET_SCAN_STATUS`, `SET_HOVER_STATUS` and `START_DEMO`, and defines constants
+  for other retired IDs. Remove them there.
+- `REQUEST_DRONE_LOCATIONS` (sent by the app on every connect) and `SEND_DRONE_LOCATIONS` are kept but
+  not implemented: no drone handles the request, and the reply's schema hardcodes two drones.
+- Never assigned: `CMD_MSG.MISSION_DONE`.
 
 ## 3. Flight and safety
 

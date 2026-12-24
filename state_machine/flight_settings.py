@@ -612,12 +612,6 @@ class FlightSettings:
         )
 
     @property
-    def partner_side_drones(self) -> list[int]:
-        """The other side's drones (empty with one side): where cross-side messages go."""
-        sides = mission_sides(len(self.__drones_in_mission))
-        return next((side for side in sides if self.__current_drone_ID not in side), [])
-
-    @property
     def paired_drone(self) -> int | None:
         """
         Returns this drone's side-mate: the other drone of its side.
