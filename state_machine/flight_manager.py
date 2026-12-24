@@ -8,7 +8,7 @@ import dronekit
 from flight import flight_log
 from state_machine.drone import Drone
 from state_machine.flight_settings import FlightSettings, SimMode
-from state_machine.interdrone import Interdrone
+from state_machine.interdrone import Interdrone, log_task_failure
 from state_machine.state_machine import StateMachine
 from state_machine.states import Start
 
@@ -92,6 +92,7 @@ class FlightManager:
         self._interdrone_task: asyncio.Task[None] = asyncio.ensure_future(
             interdrone_state.start_interdrone()
         )
+        self._interdrone_task.add_done_callback(log_task_failure)
         # TODO START INTERDRONE TASK IN STATE MACHINE TOO
         self._kill_switch_task: asyncio.Task[None] = asyncio.ensure_future(
             self.kill_switch(state_machine_task, state_machine)

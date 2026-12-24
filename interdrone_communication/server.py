@@ -1,5 +1,6 @@
 # Outside Imports
 import asyncio
+import logging
 import time
 from asyncio import Queue, StreamReader, StreamWriter
 
@@ -56,6 +57,11 @@ class Server:
                 message: Message = JsonMessageUtilities.message_from_json(byte_message.decode())
                 # If message was read in, begin processing
                 if not message:
+                    continue
+                if message.is_missing_data:
+                    logging.warning(
+                        "Dropping invalid %s from drone %s", message.id.name, message.sender_id
+                    )
                     continue
                 # If the received message requires a response inside of server, it's overwritten and sent via client_in_data at the end of handle_client()
                 response_message: Message | None = None

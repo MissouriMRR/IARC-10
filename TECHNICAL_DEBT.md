@@ -40,72 +40,48 @@ still needs is in the TODO comments in `state_machine/states/impl/`.
 
 ## 2. Interdrone messaging
 
-`state_machine/interdrone.py` (~1600 lines) plus `interdrone_communication/`.
+`state_machine/interdrone.py` (~1500 lines) plus `interdrone_communication/`.
 
-### 2.1 The receive loop has no exception guard _(issue)_
-`Interdrone.interdrone_loop` is `try: while True: ... except KeyboardInterrupt`. Asyncio never
-delivers `KeyboardInterrupt` into a task, and `run_manager` starts the loop without a done
-callback, so **any exception in any case permanently stops all interdrone communication**
-(including LAND / EMERGENCY_LAND) while the state machine keeps flying. Live triggers include
-unguarded `message.data["key"]` access (2.2) and `self.drone._vehicle.parameters[...]` when not
-connected.
-**Direction.** Wrap per-message dispatch in `try/except Exception: logging.exception(...)`, and
-attach `_log_task_failure` (already defined in the file) to the loop task.
-
-### 2.2 Validation failure empties `data` instead of rejecting the message
-`Message.__post_init__` (`message_types.py`) warns and sets `data = {}` on a schema mismatch, then
-lets the message through; handlers then `KeyError` on `message.data[...]` (see 2.1). The
-`UNKNOWN` fallback also sets `sender_id` to `()`, a tuple, where an int is expected.
-**Direction.** Reject invalid messages (drop with a log) rather than hollowing them out.
-
-### 2.3 `send()` can block the flight event loop
+### 2.1 `send()` can block the flight event loop
 `Interdrone.send` → `NetworkingInterface.queue_client_message` waits on
 `run_coroutine_threadsafe(...).result(timeout=None)` from the flight loop's thread. If the
 networking thread stalls, every `send()` blocks the whole flight loop, emergency land included.
 `interdrone_loop` also blocks up to 20 ms per tick in `try_get_server_message(timeout=0.02)`.
 **Direction.** Bounded timeout and a failure result; longer term, an awaitable transport.
 
-### 2.4 `SEND_GROUND_TRUTH_COORDS` blocks the loop and throws away its result
-The case averages position with `for i in range(10): ... await asyncio.sleep(0.5)` **inline**, so
+### 2.2 `SEND_GROUND_TRUTH_COORDS` blocks the loop and throws away its result
+The handler averages position with `for i in range(10): ... await asyncio.sleep(0.5)` **inline**, so
 no message (EMERGENCY_LAND included) is handled for 5 s. It writes the offset only to ArduPilot
-params, through the private `self.drone._vehicle`, with inconsistent names (`GPS1_LAT_OFS` vs
+params, with inconsistent names (`GPS1_LAT_OFS` vs
 `GPS_LNG_OFS`), and leaves `flight_settings.gps_lat_offset/gps_lon_offset` at `0.0`, so a later
 `COMMAND_OFFSET_DISTRIBUTION` distributes zeros and acks success.
-**Direction.** Background task; store the computed offset; public `vehicle`; check param names.
+**Direction.** Background task; store the computed offset; check param names.
 
-### 2.5 `interdrone_messages` leaks
-Every received message is also `setdefault(...).put()` into `self.interdrone_messages` (the line
-marked `TODO GET RID OF THIS SOON`), but only `PING_ACK`, `PING_NACK`, `SEND_GPS_OFFSET_ACK` and
-`SEND_DRONE_STATUS` are ever drained. POSITION_REPORT and SHARE_PHOTOS accumulate for the whole
-flight.
-**Direction.** Mailbox only the request/response types that need one.
+### 2.3 `interdrone.py` mixes four jobs
+Console input (`get_input_or`), message senders, state-machine control (`cancel_state`,
+`interrupt_into`, `start_emergency_land`, ...) and message handling (`interdrone_loop` and the
+`_on_...` handlers) share one file.
+**Direction.** Split the file along those seams.
 
-### 2.6 The dispatch is one ~525-line `match` with no default _(issue)_
-31 cases in `interdrone_loop`, no `case _:`, so unhandled or `UNKNOWN` messages vanish without a
-log. Several bodies are near-duplicates (the "set one DroneState flag from the sender" acks; the
-"promote cmd_msg, drone 1 fans out, else ack" commands; the drone-1 relays). The file also mixes
-four jobs: console input (`get_input_or`), message encoders, state-machine control
-(`cancel_state`, `interrupt_into`, `start_emergency_land`, ...) and the dispatch.
-**Direction.** A `dict[MessageType, handler]` with `touch()`, lookup, `try/except` and
-log-on-miss done once in the loop; then split the file along those seams.
-
-### 2.7 Smaller items
+### 2.4 Smaller items
+- **Late replies.** Messages carry no request ID, so a reply that arrives during the next request of
+  the same type counts as an answer to that one (`Interdrone._request`).
 - **Relay amplification (suspected).** The `SEND_GROUND_TRUTH_COORDS` and
   `COMMAND_OFFSET_DISTRIBUTION` relays test `drones_to_send_data != (current_drone_ID,)`. A message
   addressed to `(1, 2)` makes drone 1 re-send it, possibly to itself, repeatedly. Use a membership
   test and strip self.
-- **REACHED_WAYPOINT.** The match loop binds the *last* equal waypoint, then `list.remove()`
+- **REACHED_WAYPOINT.** The handler finds the *last* equal waypoint, then `list.remove()`
   removes the *first*.
-- **Liveness.** `DroneState.touch()` is called from only some cases, and `is_stale()` has no
+- **Liveness.** `DroneState.touch()` is called from only some handlers, and `is_stale()` has no
   callers. Call `touch()` once per message in the loop if liveness gets used.
 - `DroneState.waypoint_up_to_date` is written in several places and read nowhere.
 - `Interdrone.read()` has no callers (the loop inlines the same call).
-- `SEND_APP_COORDS_ACK` is a `pass` case with a TODO.
+- `SEND_APP_COORDS_ACK` has no handler, so receiving one only logs a warning.
 - **Reliability rules are scattered.** The resend set is in `client.py`, ack expectations are in
   the handlers, and the "deliberately unacked" notes are in docstrings. `ARM_ACK` and
   `START_MISSION_ACK` are themselves resent. One table beside `EXPECTED_SCHEMA` would make it explicit.
 
-### 2.8 Unused messages and commands
+### 2.5 Unused messages and commands
 - `REQUEST_DRONE_LOCATIONS` (sent by the app on every connect) and `SEND_DRONE_LOCATIONS` are kept but
   not implemented: no drone handles the request, and the reply's schema hardcodes two drones.
 - Never assigned: `CMD_MSG.MISSION_DONE`.
