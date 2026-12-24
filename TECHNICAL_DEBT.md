@@ -105,11 +105,7 @@ log-on-miss done once in the loop; then split the file along those seams.
   the handlers, and the "deliberately unacked" notes are in docstrings. `ARM_ACK` and
   `START_MISSION_ACK` are themselves resent. One table beside `EXPECTED_SCHEMA` would make it explicit.
 
-### 2.8 The app still uses retired messages _(issue: coordinate with the app team, IDs are shared)_
-- Retired IDs are listed in `MessageType` (`message_types.py`). A drone that receives one treats it
-  as `UNKNOWN` and ignores it.
-- The app still sends `SET_SCAN_STATUS`, `SET_HOVER_STATUS` and `START_DEMO`, and defines constants
-  for other retired IDs. Remove them there.
+### 2.8 Unused messages and commands
 - `REQUEST_DRONE_LOCATIONS` (sent by the app on every connect) and `SEND_DRONE_LOCATIONS` are kept but
   not implemented: no drone handles the request, and the reply's schema hardcodes two drones.
 - Never assigned: `CMD_MSG.MISSION_DONE`.

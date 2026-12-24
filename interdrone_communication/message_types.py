@@ -10,14 +10,6 @@ from flight.waypoint import Waypoint
 
 
 class MessageType(Enum):
-    # Retired IDs: never reuse them, the app and drones on older code may still send them.
-    #   400 APP_TEST, 410 SET_SCAN_STATUS, 412 SET_HOVER_STATUS,
-    #   421 SEND_APP_SCANNING_ERROR, 505 SERVER_DEFAULT_RESPONSE,
-    #   535-537 START_DEMO, START_DEMO_ACK, DEMO_DONE,
-    #   565-566 SURVEY_START and its ack, 570-571 SURVEY_END and its ack,
-    #   580-581 FIELD_CHECKSUM and its ack, 585-586 MISSION_END and its ack,
-    #   590-591 SEND_SEEN and its ack, 595 ASSIGN_WORK, 597-599 MISC2-4,
-    #   600-610 last year's two-sided planner (CROSS_PAIR_*, PAIR_SCAN_DONE, SIDE_JOB)
     UNKNOWN = 0
     # App
     APP_CONFIG = 401

@@ -137,8 +137,6 @@ class CMD_MSG(Enum):
     NONE = 0
     ARM = 1
     TAKEOFF = 2
-    # 3, 5 and 10 retired (were DEMO / DEMO_DONE, the POIF demo, and SURVEY_START):
-    # don't reuse, the app reads these values in SWARM_STATUS.
     MISSION = 4
     MISSION_DONE = 6
     LAND = 7
