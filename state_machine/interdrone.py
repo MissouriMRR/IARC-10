@@ -202,6 +202,41 @@ class Interdrone:
             # NOTE ADD OTHER MESSAGES HERE AS NEEDED
         }
 
+        # What interdrone_loop calls for each message type. Types missing here need no action
+        # from the loop: PING is answered in server.py, and PING_ACK, PING_NACK,
+        # SEND_GPS_OFFSET_ACK and SEND_DRONE_STATUS are read out of interdrone_messages by the
+        # functions waiting on them.
+        # TODO SEND_APP_COORDS_ACK has no handler yet
+        self._message_handlers: dict[MessageType, Callable[[Message], Awaitable[None]]] = {
+            MessageType.ARM: self._on_arm,
+            MessageType.ARM_ACK: self._on_arm_ack,
+            MessageType.ARM_NACK: self._on_arm_nack,
+            MessageType.DISARM: self._on_disarm,
+            MessageType.START_TAKEOFF: self._on_start_takeoff,
+            MessageType.START_TAKEOFF_ACK: self._on_start_takeoff_ack,
+            MessageType.START_MISSION: self._on_start_mission,
+            MessageType.START_MISSION_ACK: self._on_start_mission_ack,
+            MessageType.NEW_WAYPOINTS: self._on_new_waypoints,
+            MessageType.NEW_WAYPOINTS_ACK: self._on_waypoints_up_to_date,
+            MessageType.REACHED_WAYPOINT: self._on_reached_waypoint,
+            MessageType.REACHED_WAYPOINT_ACK: self._on_waypoints_up_to_date,
+            MessageType.RECONFIRM_WAYPOINTS: self._on_reconfirm_waypoints,
+            MessageType.POSITION_REPORT: self._on_position_report,
+            MessageType.SHARE_PHOTOS: self._on_share_photos,
+            MessageType.SHARE_PHOTOS_ACK: self._on_share_photos_ack,
+            MessageType.EMERGENCY_LAND: self._on_emergency_land,
+            MessageType.LAND: self._on_land,
+            MessageType.SEND_APP_COORDS: self._on_send_app_coords,
+            MessageType.SEND_GROUND_TRUTH_COORDS: self._on_send_ground_truth_coords,
+            MessageType.SEND_GROUND_TRUTH_COORDS_ACK: self._on_send_ground_truth_coords_ack,
+            MessageType.COMMAND_OFFSET_DISTRIBUTION: self._on_command_offset_distribution,
+            MessageType.COMMAND_OFFSET_DISTRIBUTION_ACK: self._on_command_offset_distribution_ack,
+            MessageType.SEND_GPS_OFFSET: self._on_send_gps_offset,
+            MessageType.REQUEST_SWARM_STATUS: self._on_request_swarm_status,
+            MessageType.REQUEST_DRONE_STATUS: self._on_request_drone_status,
+            MessageType.REQUEST_MAP_DATA: self._on_request_map_data,
+        }
+
         # Create interdrone resources
         # Create instance of NetworkingThread class and setup resources_readyVariable to pass in
         networking_thread_obj: NetworkingThread = NetworkingThread()
@@ -1072,568 +1107,422 @@ class Interdrone:
     async def start_interdrone(self):
         await self.interdrone_loop()
 
-    # Check for new messages to send and create tasks to send them
+    # Check for new messages and hand each one to its handler
     async def interdrone_loop(self) -> None:
-        startTime = time.time()
-        try:
-            while True:
-                # Check for server messages, draining what is already queued this tick.
-                # Handling only one per iteration caps throughput at ~10 msg/sec (one per
-                # sleep below), which lets bursts of traffic build a backlog. Draining
-                # without a cap is the opposite failure: under a sustained stream -- three
-                # peers broadcasting POSITION_REPORT is enough -- this loop
-                # never reaches the sleep, and most cases below contain no await at all, so
-                # nothing else on the event loop gets to run. That includes the background
-                # tasks started from inside this very loop, so a REQUEST_SWARM_STATUS could
-                # be handled here and gather_swarm_status() still never execute, leaving the
-                # app waiting on a response that was never going to be sent.
-                messages_this_tick: int = 0
-                while (
-                    messages_this_tick < self.max_messages_per_tick
-                    and (message := self.networking.try_get_server_message(timeout=0.02))
-                    is not None
-                ):
-                    messages_this_tick += 1
-                    # Adds the new message to its respective message queue
-                    self.interdrone_messages.setdefault(message.id, queue.Queue()).put(
-                        message
-                    )  # TODO GET RID OF THIS SOON
-                    match message.id:
-                        # NOTE could move this functionality to a receive function. That would be a cleanup item though
-                        case MessageType.ARM:
-                            # Drone is able to arm if vehicle is armable and ping response to other drones is true
-                            # if self.drone.vehicle.is_armable and all(
-                            #     state.ping_response is True
-                            #     for state in self.drone_states
-                            # ):
-                            if all(
-                                state.ping_response is True for state in self.drone_states
-                            ):  # Extra if used for local testing
-                                # Set cmd_msg to arm (signals to state machine to arm the drone)
-                                self.cmd_msg = CMD_MSG.ARM
-                                if self.flight_settings.current_drone_ID == 1:
-                                    # Drone 1 distributes message to other drones in the mission
-                                    await self.send_ARM(
-                                        drones_to_send_data=tuple(
-                                            self.flight_settings.other_drones_in_mission,
-                                        )
-                                    )
-                                # Other drones send ACK
-                                else:
-                                    await self.send_arm_ack()
-                            # Send ARM_NACK if drone can't arm
-                            else:
-                                # Drone 1 is the drone that *collects* NACKs, so it has
-                                # nobody to send one to. send_arm_nack() addresses drone 1
-                                # unconditionally, which the client's send-to-self path
-                                # loops straight back into this branch -- an unthrottled
-                                # ARM/ARM_NACK storm. Log and drop instead.
-                                if self.flight_settings.current_drone_ID == 1:
-                                    logging.warning(
-                                        "Drone 1 cannot arm: no ping response yet from %s. Ignoring ARM.",
-                                        [
-                                            s.drone_id
-                                            for s in self.drone_states
-                                            if s.ping_response is not True
-                                        ],
-                                    )
-                                else:
-                                    await self.send_arm_nack()
+        while True:
+            # Drain queued messages each tick so bursts don't build a backlog, but cap it:
+            # most handlers never await, so a steady stream would starve every other task.
+            messages_this_tick: int = 0
+            while (
+                messages_this_tick < self.max_messages_per_tick
+                and (message := self.networking.try_get_server_message(timeout=0.02)) is not None
+            ):
+                messages_this_tick += 1
+                # Adds the new message to its respective message queue
+                self.interdrone_messages.setdefault(message.id, queue.Queue()).put(
+                    message
+                )  # TODO GET RID OF THIS SOON
+                handler = self._message_handlers.get(message.id)
+                if handler is not None:
+                    await handler(message)
 
-                        case MessageType.ARM_ACK:
-                            # When drone 1 receives an ACK, set others drone arm state to true
-                            state = next(
-                                (s for s in self.drone_states if s.drone_id == message.sender_id),
-                                None,
-                            )
+            await asyncio.sleep(0.1)
 
-                            if state is not None:
-                                state.armed = True
-                            else:
-                                logging.warning(
-                                    "No DroneState found for drone_id=%s", message.sender_id
-                                )
-                        case MessageType.ARM_NACK:
-                            # A NACK from ourselves can only have come from the client's
-                            # send-to-self path; resending ARM to ourselves would spin.
-                            if message.sender_id == self.flight_settings.current_drone_ID:
-                                logging.warning(
-                                    "Ignoring ARM_NACK from self (drone %s)", message.sender_id
-                                )
-                            else:
-                                # In a task, so the delay doesn't hold up this loop.
-                                resend_task: Task[None] = asyncio.ensure_future(
-                                    self.resend_arm_after_nack(message.sender_id)
-                                )
-                                resend_task.add_done_callback(_log_task_failure)
-                        case MessageType.PING:
-                            # Unconditional liveness reply -- unlike ARM,
-                            # answering doesn't depend on ping_response
-                            # (that would be circular: ping_drones() is
-                            # what SETS ping_response in the first place).
-                            # No dedicated send_ping_ack helper exists
-                            # elsewhere, so this is built inline.
-                            ping_ack_message: Message = Message.create(
-                                id=MessageType.PING_ACK,
-                                drones_to_send_data=(message.sender_id,),
-                                sender_id=self.flight_settings.current_drone_ID,
-                                data={},
-                            )
-                            self.send(ping_ack_message)
-                        case MessageType.DISARM:
-                            self.cmd_msg = CMD_MSG.DISARM
-                            if self.flight_settings.current_drone_ID == 1:
-                                # Drone 1 distributes message to other drones in the mission
-                                disarm_message: Message = Message.create(
-                                    id=MessageType.DISARM,
-                                    drones_to_send_data=tuple(
-                                        self.flight_settings.other_drones_in_mission,
-                                    ),
-                                    sender_id=self.flight_settings.current_drone_ID,
-                                    data={},
-                                )
-                                self.send(disarm_message)
-                            self.drone.vehicle.armed = False
-                        case MessageType.START_TAKEOFF:
-                            # TODO MAKE SURE THIS IS THE RIGHT WAY TO CHECK FOR ARM SET (we could unset arm cmd msg. want to double check we dont)
-                            # TODO MAKE SURE WE DON'T NEED A START_TAKEOFF_NACK
-                            if self.cmd_msg == CMD_MSG.ARM:
-                                self.cmd_msg = CMD_MSG.TAKEOFF
-                                if self.flight_settings.current_drone_ID == 1:
-                                    # Drone 1 distributes message to other drones in the mission
-                                    await self.send_takeoff(
-                                        drones_to_send_data=tuple(
-                                            self.flight_settings.other_drones_in_mission,
-                                        )
-                                    )
-                                # Other drones send ACK
-                                else:
-                                    await self.send_takeoff_ack()
-                        case MessageType.START_TAKEOFF_ACK:
-                            state = self.get_drone_state_from_id(message.sender_id)
-                            if state is not None:
-                                state.takeoff = True
-                            else:
-                                logging.warning(
-                                    "No DroneState found for drone_id=%s", message.sender_id
-                                )
-                        case MessageType.START_MISSION:
-                            logging.info("START_MISSION received")
-                            if self.cmd_msg == CMD_MSG.ARM:
-                                self.cmd_msg = CMD_MSG.MISSION
-                                if self.flight_settings.current_drone_ID == 1:
-                                    await self.send_start_mission(
-                                        drones_to_send_data=tuple(
-                                            self.flight_settings.other_drones_in_mission,
-                                        )
-                                    )
-                                else:
-                                    await self.send_mission_ack()
-                            elif self.cmd_msg != CMD_MSG.MISSION:
-                                logging.warning(
-                                    "START_MISSION ignored: cmd_msg is %s, not ARM", self.cmd_msg
-                                )
-                        case MessageType.START_MISSION_ACK:
-                            state = self.get_drone_state_from_id(message.sender_id)
+    # --- Helpers shared by the message handlers ---
 
-                            if state is not None:
-                                state.mission_start = True
-                            else:
-                                logging.warning(
-                                    "No DroneState found for drone_id=%s", message.sender_id
-                                )
-                        case MessageType.NEW_WAYPOINTS:
-                            # Get state and set list_of_waypoints
-                            state = self.get_drone_state_from_id(message.sender_id)
-                            # TODO CHECK THE CHECKSUM TO DETERMINE WHETHER TO SEND RECONFIRM WAYPOINTS
-                            if state is not None:
-                                state.touch()
-                                # Add received waypoints to list_of_waypoints
-                                state.list_of_waypoints += message.data["newWaypoints"]
+    def _send_empty(self, message_id: MessageType, drones_to_send_data: tuple[int, ...]) -> None:
+        """Send a message that carries no data."""
+        self.send(
+            Message.create(
+                id=message_id,
+                drones_to_send_data=drones_to_send_data,
+                sender_id=self.flight_settings.current_drone_ID,
+                data={},
+            )
+        )
 
-                                flight_log.event(
-                                    "waypoints_recv",
-                                    peer=message.sender_id,
-                                    added=flight_log.waypoints_brief(message.data["newWaypoints"]),
-                                    queued_after=len(state.list_of_waypoints),
-                                    checksum=Waypoint.getChecksum(state.list_of_waypoints),
-                                    sender_checksum=message.data["sender_drone_waypoints_checksum"],
-                                )
+    def _send_to_app(self, message_id: MessageType, data: dict[str, object]) -> None:
+        """Send a message to the app. Only drone 1 is connected to it."""
+        self.send(
+            Message.create(
+                id=message_id,
+                drones_to_send_data=(0,),
+                sender_id=self.flight_settings.current_drone_ID,
+                data=data,
+            )
+        )
 
-                                # TODO IMPLEMENT CHECKSUM HERE
-                                # Get checksum of self.drone.waypoint_checksum and compare to message.data[""]
-                                checksum = Waypoint.getChecksum(state.list_of_waypoints)
-                                sender_checksum = message.data["sender_drone_waypoints_checksum"]
-                                # Only worth reading when they disagree; logged below if so.
-                                logging.debug(
-                                    "drone %d waypoints: %d held, checksum %d (sender says %d)",
-                                    message.sender_id,
-                                    len(state.list_of_waypoints),
-                                    checksum,
-                                    sender_checksum,
-                                )
-                                # Check if stored list of waypoints matches what the other drone has
-                                # If so, send NEW_WAYPOINTS_ACK
-                                if checksum == sender_checksum:
-                                    waypoints_ack_message: Message = Message.create(
-                                        id=MessageType.NEW_WAYPOINTS_ACK,
-                                        drones_to_send_data=(message.sender_id,),
-                                        sender_id=self.flight_settings.current_drone_ID,
-                                        data={},
-                                    )
-                                    self.send(waypoints_ack_message)
-                                # If checksums don't match, send reconfirm waypoints message
-                                else:
-                                    logging.warning(
-                                        "waypoint list out of sync with drone %d "
-                                        "(ours %d vs theirs %d), resyncing",
-                                        message.sender_id,
-                                        checksum,
-                                        sender_checksum,
-                                    )
-                                    state.waypoint_up_to_date = False
-                                    waypoints = self.drone.getWaypoints()
-                                    reconfirm_waypoints_message: Message = Message.create(
-                                        id=MessageType.RECONFIRM_WAYPOINTS,
-                                        drones_to_send_data=(message.sender_id,),
-                                        sender_id=self.flight_settings.current_drone_ID,
-                                        data={
-                                            "all_waypoints": waypoints,
-                                            "need_response": True,
-                                        },
-                                    )
-                                    self.send(reconfirm_waypoints_message)
-                            # Held in DroneState only; the
-                            # mapping mission's work comes from each drone's own
-                            # planner, not from peers' waypoints.
+    def _send_all_waypoints(self, drone_id: int, need_response: bool) -> None:
+        """Send this drone's full waypoint list to replace the copy drone_id holds."""
+        self.send(
+            Message.create(
+                id=MessageType.RECONFIRM_WAYPOINTS,
+                drones_to_send_data=(drone_id,),
+                sender_id=self.flight_settings.current_drone_ID,
+                data={
+                    "all_waypoints": self.drone.getWaypoints(),
+                    "need_response": need_response,
+                },
+            )
+        )
 
-                        case MessageType.NEW_WAYPOINTS_ACK:
-                            state = self.get_drone_state_from_id(message.sender_id)
-                            if state is not None:
-                                state.waypoint_up_to_date = True
-                        case MessageType.REACHED_WAYPOINT:
-                            state = self.get_drone_state_from_id(message.sender_id)
+    def _sender_state(self, message: Message) -> DroneState | None:
+        """DroneState of the drone that sent message, logging a warning if there is none."""
+        state = self.get_drone_state_from_id(message.sender_id)
+        if state is None:
+            logging.warning("No DroneState found for drone_id=%s", message.sender_id)
+        return state
 
-                            if state is not None:
-                                state.touch()
-                                reached_id = message.data["reached_waypoint_id"]
-                                reached_waypoint: Waypoint | None = None
-                                for waypoint in state.list_of_waypoints:
-                                    if waypoint.waypoint_id == reached_id:
-                                        reached_waypoint = waypoint
-                                if reached_waypoint is not None:
-                                    state.list_of_waypoints.remove(reached_waypoint)
-                                    reached_waypoint.has_visited = True
-                                    # The freshest waypoint-level fix we have for that drone.
-                                    state.last_reached_waypoint = reached_waypoint
+    def _relay_to_target(self, message: Message) -> bool:
+        """
+        The app always sends to drone 1, which passes the message on to the drone it is
+        addressed to. Returns True if message is for another drone, so not for us to act on.
+        """
+        if message.drones_to_send_data == (self.flight_settings.current_drone_ID,):
+            return False
+        if self.flight_settings.current_drone_ID == 1:
+            self.send(message)
+        return True
 
-                                # A report for a waypoint we were never told about
-                                # leaves last_reached_waypoint stale.
-                                flight_log.event(
-                                    "reached_recv",
-                                    peer=message.sender_id,
-                                    reached_id=reached_id,
-                                    matched=reached_waypoint is not None,
-                                    queued_after=len(state.list_of_waypoints),
-                                    last_reached=flight_log.waypoint_brief(
-                                        state.last_reached_waypoint
-                                    ),
-                                )
+    # --- Message handlers: one per message type, looked up in self._message_handlers ---
 
-                                # print(f"State of waypoint list after: {state.list_of_waypoints} ")
-                                reached_waypoint_ack_message: Message = Message.create(
-                                    id=MessageType.REACHED_WAYPOINT_ACK,
-                                    drones_to_send_data=(message.sender_id,),
-                                    sender_id=self.flight_settings.current_drone_ID,
-                                    data={},
-                                )
-                                self.send(reached_waypoint_ack_message)
-                            # PLACEHOLDER -- not implemented yet: this only
-                            # updates the SENDER's bookkeeping (state.
-                            # list_of_waypoints/last_reached_waypoint) -- it doesn't yet
-                            # trigger anything on THIS drone's own flight
-                            # logic in response.
-                        case MessageType.POSITION_REPORT:
-                            state = self.get_drone_state_from_id(message.sender_id)
-                            if state is not None:
-                                state.touch()
-                                state.set_live_position(
-                                    message.data["lat"],
-                                    message.data["lon"],
-                                    message.data["alt"],
-                                )
-                        case MessageType.REACHED_WAYPOINT_ACK:
-                            state = self.get_drone_state_from_id(message.sender_id)
-                            if state is not None:
-                                state.waypoint_up_to_date = True
-                        case MessageType.RECONFIRM_WAYPOINTS:
-                            state = self.get_drone_state_from_id(message.sender_id)
+    async def _on_arm(self, _message: Message) -> None:
+        """Arm if every other drone has answered a ping. Drone 1 passes ARM on; others ACK/NACK."""
+        unanswered = [s.drone_id for s in self.drone_states if s.ping_response is not True]
+        if not unanswered:
+            # Set cmd_msg to arm (signals to state machine to arm the drone)
+            self.cmd_msg = CMD_MSG.ARM
+            if self.flight_settings.current_drone_ID == 1:
+                await self.send_ARM(tuple(self.flight_settings.other_drones_in_mission))
+            else:
+                await self.send_arm_ack()
+        # Drone 1 is the drone that *collects* NACKs, so it has nobody to send one to.
+        # send_arm_nack() addresses drone 1 unconditionally, which the client's send-to-self
+        # path loops straight back into this handler -- an unthrottled ARM/ARM_NACK storm.
+        # Log and drop instead.
+        elif self.flight_settings.current_drone_ID == 1:
+            logging.warning(
+                "Drone 1 cannot arm: no ping response yet from %s. Ignoring ARM.", unanswered
+            )
+        else:
+            await self.send_arm_nack()
 
-                            if state is not None:
-                                state.touch()
-                                # Update list of waypoints with the correct ones
-                                state.list_of_waypoints = message.data["all_waypoints"]
-                                state.waypoint_up_to_date = True
-                                # Message needs responses, send back message with current drones waypoints
-                                if message.data["need_response"]:
-                                    waypoints = self.drone.getWaypoints()
-                                    reconfirm_waypoints_message_response: Message = Message.create(
-                                        id=MessageType.RECONFIRM_WAYPOINTS,
-                                        drones_to_send_data=(message.sender_id,),
-                                        sender_id=self.flight_settings.current_drone_ID,
-                                        data={
-                                            "all_waypoints": waypoints,
-                                            "need_response": False,
-                                        },
-                                    )
-                                    self.send(reconfirm_waypoints_message_response)
-                        case MessageType.SHARE_PHOTOS:
-                            state = self.get_drone_state_from_id(message.sender_id)
-                            if state is not None:
-                                state.touch()
+    async def _on_arm_ack(self, message: Message) -> None:
+        state = self._sender_state(message)
+        if state is not None:
+            state.armed = True
 
-                            photos = message.data.get("photos", [])
-                            for photo in photos:
-                                corner_value = photo.get("cornerCoordinates", ())
-                                mine_value = photo.get("mines", [])
+    async def _on_arm_nack(self, message: Message) -> None:
+        # A NACK from ourselves can only have come from the client's
+        # send-to-self path; resending ARM to ourselves would spin.
+        if message.sender_id == self.flight_settings.current_drone_ID:
+            logging.warning("Ignoring ARM_NACK from self (drone %s)", message.sender_id)
+            return
+        # In a task, so the delay doesn't hold up the interdrone loop.
+        resend_task: Task[None] = asyncio.ensure_future(
+            self.resend_arm_after_nack(message.sender_id)
+        )
+        resend_task.add_done_callback(_log_task_failure)
 
-                                corner_coordinates: list[tuple[float, float]] = []
-                                try:
-                                    for lat, lon in corner_value:
-                                        corner_coordinates.append((float(lat), float(lon)))
-                                except Exception:
-                                    corner_coordinates = []
+    async def _on_disarm(self, _message: Message) -> None:
+        self.cmd_msg = CMD_MSG.DISARM
+        if self.flight_settings.current_drone_ID == 1:
+            # Drone 1 distributes message to other drones in the mission
+            self._send_empty(
+                MessageType.DISARM, tuple(self.flight_settings.other_drones_in_mission)
+            )
+        self.drone.vehicle.armed = False
 
-                                mines: list[tuple[float, float]] = []
-                                try:
-                                    for mlat, mlon in mine_value:
-                                        mines.append((float(mlat), float(mlon)))
-                                except Exception:
-                                    mines = []
+    async def _on_start_takeoff(self, _message: Message) -> None:
+        # TODO MAKE SURE THIS IS THE RIGHT WAY TO CHECK FOR ARM SET (we could unset arm cmd msg. want to double check we dont)
+        # TODO MAKE SURE WE DON'T NEED A START_TAKEOFF_NACK
+        if self.cmd_msg != CMD_MSG.ARM:
+            return
+        self.cmd_msg = CMD_MSG.TAKEOFF
+        if self.flight_settings.current_drone_ID == 1:
+            # Drone 1 distributes message to other drones in the mission
+            await self.send_takeoff(tuple(self.flight_settings.other_drones_in_mission))
+        else:
+            await self.send_takeoff_ack()
 
-                                flight_log.event(
-                                    "share_photos_recv",
-                                    peer=message.sender_id,
-                                    corners=corner_coordinates,
-                                    mines=mines,
-                                )
+    async def _on_start_takeoff_ack(self, message: Message) -> None:
+        state = self._sender_state(message)
+        if state is not None:
+            state.takeoff = True
 
-                            # ack sent once, after all photos in this message are processed
-                            share_ack: Message = Message.create(
-                                id=MessageType.SHARE_PHOTOS_ACK,
-                                drones_to_send_data=(message.sender_id,),
-                                sender_id=self.flight_settings.current_drone_ID,
-                                data={},
-                            )
-                            self.send(share_ack)
+    async def _on_start_mission(self, _message: Message) -> None:
+        logging.info("START_MISSION received")
+        if self.cmd_msg == CMD_MSG.ARM:
+            self.cmd_msg = CMD_MSG.MISSION
+            if self.flight_settings.current_drone_ID == 1:
+                await self.send_start_mission(tuple(self.flight_settings.other_drones_in_mission))
+            else:
+                await self.send_mission_ack()
+        elif self.cmd_msg != CMD_MSG.MISSION:
+            logging.warning("START_MISSION ignored: cmd_msg is %s, not ARM", self.cmd_msg)
 
-                        case MessageType.SHARE_PHOTOS_ACK:
-                            state = self.get_drone_state_from_id(message.sender_id)
-                            if state is not None:
-                                state.touch()
-                        case MessageType.EMERGENCY_LAND:
-                            # Duplicates are expected, not exceptional: drone 1
-                            # fans the command out, the client loops
-                            # sends-to-self back in, and EMERGENCY_LAND is in
-                            # the resend-on-failure set. Acting on every copy
-                            # would cancel the EmergencyLand state mid-descent
-                            # and re-broadcast on every arrival.
-                            if self.cmd_msg == CMD_MSG.EMERGENCY_LAND:
-                                logging.debug(
-                                    "Ignoring duplicate EMERGENCY_LAND from drone %s",
-                                    message.sender_id,
-                                )
-                            else:
-                                self.cmd_msg = CMD_MSG.EMERGENCY_LAND
-                                if self.flight_settings.current_drone_ID == 1:
-                                    emergency_land_message: Message = Message.create(
-                                        id=MessageType.EMERGENCY_LAND,
-                                        drones_to_send_data=tuple(
-                                            self.flight_settings.other_drones_in_mission,
-                                        ),
-                                        sender_id=self.flight_settings.current_drone_ID,
-                                        data={},
-                                    )
-                                    self.send(emergency_land_message)
-                                self.start_emergency_land()
-                        case MessageType.LAND:
-                            if self.cmd_msg == CMD_MSG.EMERGENCY_LAND:
-                                # An emergency land outranks an orderly one.
-                                # Pulling a descending drone back up into a
-                                # return-to-launch transit is the opposite of
-                                # what was asked for.
-                                logging.warning(
-                                    "Ignoring LAND from drone %s: emergency land in progress",
-                                    message.sender_id,
-                                )
-                            elif self.cmd_msg == CMD_MSG.LAND:
-                                logging.debug(
-                                    "Ignoring duplicate LAND from drone %s", message.sender_id
-                                )
-                            else:
-                                self.cmd_msg = CMD_MSG.LAND
-                                if self.flight_settings.current_drone_ID == 1:
-                                    land_message: Message = Message.create(
-                                        id=MessageType.LAND,
-                                        drones_to_send_data=tuple(
-                                            self.flight_settings.other_drones_in_mission,
-                                        ),
-                                        sender_id=self.flight_settings.current_drone_ID,
-                                        data={},
-                                    )
-                                    self.send(land_message)
-                                self.start_land()
-                        case MessageType.SEND_APP_COORDS:
-                            # TODO droneState stuff?
-                            if self.flight_settings.current_drone_ID == 1:
-                                send_app_coords_message: Message = Message.create(
-                                    id=MessageType.SEND_APP_COORDS,
-                                    drones_to_send_data=tuple(
-                                        self.flight_settings.other_drones_in_mission,
-                                    ),
-                                    sender_id=self.flight_settings.current_drone_ID,
-                                    data={
-                                        "app_latitude": self.flight_settings.app_latitude,
-                                        "app_longitude": self.flight_settings.app_longitude,
-                                    },
-                                )
-                                self.send(send_app_coords_message)
-                        case MessageType.SEND_APP_COORDS_ACK:
-                            # TODO Harper implement this or something
-                            pass
-                        case MessageType.SEND_GROUND_TRUTH_COORDS:
-                            # If this message isn't addressed to us, only drone 1 (the app's
-                            # only connection) should be relaying it on to the real target.
+    async def _on_start_mission_ack(self, message: Message) -> None:
+        state = self._sender_state(message)
+        if state is not None:
+            state.mission_start = True
 
-                            if message.drones_to_send_data != (
-                                self.flight_settings.current_drone_ID,
-                            ):
-                                if self.flight_settings.current_drone_ID == 1:
-                                    self.send(message)
-                            # Else: message is at the target
-                            # Calculate offset
-                            else:
-                                # TODO: calculate this drone's actual GPS offset from
-                                # message.data["lat"]/["lon"] (ground truth) vs its onboard GPS
-                                # TODO Set ardupilot param as well
-                                self.flight_settings.gps_lat_offset = 0.0
-                                self.flight_settings.gps_lon_offset = 0.0
-                                averageCoords = []
-                                for i in range(10):
-                                    averageCoords.append(self.drone.currentPosition())
-                                    await asyncio.sleep(0.5)
-                                latSum = 0
-                                lonSum = 0
-                                for i in averageCoords:
-                                    latSum += i[0]
-                                    lonSum += i[1]
-                                latAvg = latSum / 10
-                                lonAvg = lonSum / 10
-                                self.drone._vehicle.parameters["GPS1_LAT_OFS"] = (
-                                    message.data["lat"] - latAvg
-                                )
-                                self.drone._vehicle.parameters["GPS_LNG_OFS"] = (
-                                    message.data["lon"] - lonAvg
-                                )
+    async def _on_new_waypoints(self, message: Message) -> None:
+        """
+        Add the received waypoints to our copy of the sender's list, and check the result
+        against the sender's checksum: ACK if it matches, otherwise ask for the full list.
 
-                                await self.send_ground_truth_ack()
-                        case MessageType.SEND_GROUND_TRUTH_COORDS_ACK:
-                            # Relay to the app if we're drone 1 and this ack arrived over the
-                            # network from another drone (rather than being generated locally).
-                            if (
-                                self.flight_settings.current_drone_ID == 1
-                                and message.sender_id != 1
-                            ):
-                                relay_message: Message = Message.create(
-                                    id=MessageType.SEND_GROUND_TRUTH_COORDS_ACK,
-                                    drones_to_send_data=(0,),
-                                    sender_id=self.flight_settings.current_drone_ID,
-                                    data={
-                                        "calculating_drone_id": message.data["calculating_drone_id"]
-                                    },
-                                )
-                                self.send(relay_message)
-                        case MessageType.COMMAND_OFFSET_DISTRIBUTION:
-                            # Same drone-1-relay pattern as SEND_GROUND_TRUTH_COORDS above.
-                            # (sends message to target drone since app always sends to 1)
-                            if message.drones_to_send_data != (
-                                self.flight_settings.current_drone_ID,
-                            ):
-                                if self.flight_settings.current_drone_ID == 1:
-                                    self.send(message)
-                            else:
-                                # Runs as a background task since it waits on SEND_GPS_OFFSET_ACK
-                                # responses and shouldn't block the interdrone loop.
-                                asyncio.ensure_future(self.distribute_gps_offset())
-                        case MessageType.SEND_GPS_OFFSET:
-                            # Update GPS offset values based on message values
-                            self.flight_settings.gps_lat_offset = message.data["lat_offset"]
-                            self.flight_settings.gps_lon_offset = message.data["lon_offset"]
-                            gps_offset_ack_message: Message = Message.create(
-                                id=MessageType.SEND_GPS_OFFSET_ACK,
-                                drones_to_send_data=(message.sender_id,),
-                                sender_id=self.flight_settings.current_drone_ID,
-                                data={},
-                            )
-                            self.send(gps_offset_ack_message)
-                        case MessageType.SEND_GPS_OFFSET_ACK:
-                            # Consumed directly out of self.interdrone_messages by
-                            # distribute_gps_offset(); nothing to do here.
-                            pass
-                        case MessageType.COMMAND_OFFSET_DISTRIBUTION_ACK:
-                            # Relay to the app if we're drone 1 and this ack arrived over the
-                            # network from the drone that ran the distribution.
-                            if (
-                                self.flight_settings.current_drone_ID == 1
-                                and message.sender_id != 1
-                            ):
-                                relay_distribution_ack: Message = Message.create(
-                                    id=MessageType.COMMAND_OFFSET_DISTRIBUTION_ACK,
-                                    drones_to_send_data=(0,),
-                                    sender_id=self.flight_settings.current_drone_ID,
-                                    data={
-                                        "num_drones": message.data["num_drones"],
-                                        "drone_ack_list": message.data["drone_ack_list"],
-                                    },
-                                )
-                                self.send(relay_distribution_ack)
+        Held in DroneState only; the mapping mission's work comes from each drone's own
+        planner, not from peers' waypoints.
+        """
+        state = self.get_drone_state_from_id(message.sender_id)
+        if state is None:
+            return
+        state.touch()
+        state.list_of_waypoints += message.data["newWaypoints"]
+        checksum = Waypoint.getChecksum(state.list_of_waypoints)
+        sender_checksum = message.data["sender_drone_waypoints_checksum"]
 
-                            # Check if drone 1 received and then distribute
-                        case MessageType.REQUEST_SWARM_STATUS:
-                            # Only drone 1 holds the app connection and polls the swarm.
-                            if self.flight_settings.current_drone_ID == 1:
-                                # Runs as a background task since it waits on
-                                # SEND_DRONE_STATUS responses and shouldn't block this loop.
-                                swarm_status_task: Task = asyncio.ensure_future(
-                                    self.gather_swarm_status()
-                                )
-                                # Nothing awaits this, so an exception escaping it would
-                                # otherwise be invisible -- the app would just spin.
-                                swarm_status_task.add_done_callback(_log_task_failure)
-                        case MessageType.REQUEST_DRONE_STATUS:
-                            # Respond to whichever drone asked (drone 1) with our cmd message
-                            await self.send_drone_status(drones_to_send_data=(message.sender_id,))
-                        case MessageType.SEND_DRONE_STATUS:
-                            # Consumed directly out of self.interdrone_messages by
-                            # gather_swarm_status(); nothing to do here.
-                            pass
-                        case MessageType.REQUEST_MAP_DATA:
-                            # Pure read (mission_path/get_mission_iarc_path
-                            # never mutate anything) + reply -- safe straight from
-                            # this loop's own task. push_mission_path is
-                            # itself a no-op for anything but drone 1.
-                            await self.push_mission_path()
-                    # Catch different messages here and add them to interdrone message queue so other functions can use them
-                    # msgNum += 1
-                    # print(f"Server Data: {msgNum}")
+        flight_log.event(
+            "waypoints_recv",
+            peer=message.sender_id,
+            added=flight_log.waypoints_brief(message.data["newWaypoints"]),
+            queued_after=len(state.list_of_waypoints),
+            checksum=checksum,
+            sender_checksum=sender_checksum,
+        )
+        # Only worth reading when they disagree; logged below if so.
+        logging.debug(
+            "drone %d waypoints: %d held, checksum %d (sender says %d)",
+            message.sender_id,
+            len(state.list_of_waypoints),
+            checksum,
+            sender_checksum,
+        )
 
-                # Send heartbeat if queue is empty
-                # if self.networking.is_client_in_empty():
-                #     heartbeatMessage.data["payload"] = str(msgNum)
-                #     self.networking.queue_client_message(heartbeatMessage)
+        if checksum == sender_checksum:
+            self._send_empty(MessageType.NEW_WAYPOINTS_ACK, (message.sender_id,))
+        else:
+            logging.warning(
+                "waypoint list out of sync with drone %d (ours %d vs theirs %d), resyncing",
+                message.sender_id,
+                checksum,
+                sender_checksum,
+            )
+            state.waypoint_up_to_date = False
+            self._send_all_waypoints(message.sender_id, need_response=True)
 
-                await asyncio.sleep(0.1)
+    async def _on_waypoints_up_to_date(self, message: Message) -> None:
+        """NEW_WAYPOINTS_ACK and REACHED_WAYPOINT_ACK: the sender's copy of our list is current."""
+        state = self.get_drone_state_from_id(message.sender_id)
+        if state is not None:
+            state.waypoint_up_to_date = True
 
-        except KeyboardInterrupt:
-            print(f"Program ran for {time.time() - startTime}")
-            print("Shutting down...")
+    async def _on_reached_waypoint(self, message: Message) -> None:
+        """
+        Take the reached waypoint off our copy of the sender's list.
+
+        PLACEHOLDER -- not implemented yet: this only updates the SENDER's bookkeeping
+        (list_of_waypoints/last_reached_waypoint). It doesn't yet trigger anything in THIS
+        drone's own flight logic.
+        """
+        state = self.get_drone_state_from_id(message.sender_id)
+        if state is None:
+            return
+        state.touch()
+        reached_id = message.data["reached_waypoint_id"]
+        reached_waypoint: Waypoint | None = None
+        for waypoint in state.list_of_waypoints:
+            if waypoint.waypoint_id == reached_id:
+                reached_waypoint = waypoint
+        if reached_waypoint is not None:
+            state.list_of_waypoints.remove(reached_waypoint)
+            reached_waypoint.has_visited = True
+            # The freshest waypoint-level fix we have for that drone.
+            state.last_reached_waypoint = reached_waypoint
+
+        # A report for a waypoint we were never told about
+        # leaves last_reached_waypoint stale.
+        flight_log.event(
+            "reached_recv",
+            peer=message.sender_id,
+            reached_id=reached_id,
+            matched=reached_waypoint is not None,
+            queued_after=len(state.list_of_waypoints),
+            last_reached=flight_log.waypoint_brief(state.last_reached_waypoint),
+        )
+        self._send_empty(MessageType.REACHED_WAYPOINT_ACK, (message.sender_id,))
+
+    async def _on_position_report(self, message: Message) -> None:
+        state = self.get_drone_state_from_id(message.sender_id)
+        if state is not None:
+            state.touch()
+            state.set_live_position(message.data["lat"], message.data["lon"], message.data["alt"])
+
+    async def _on_reconfirm_waypoints(self, message: Message) -> None:
+        """Replace our copy of the sender's list, and send ours back if it asked for it."""
+        state = self.get_drone_state_from_id(message.sender_id)
+        if state is None:
+            return
+        state.touch()
+        state.list_of_waypoints = message.data["all_waypoints"]
+        state.waypoint_up_to_date = True
+        if message.data["need_response"]:
+            self._send_all_waypoints(message.sender_id, need_response=False)
+
+    async def _on_share_photos(self, message: Message) -> None:
+        state = self.get_drone_state_from_id(message.sender_id)
+        if state is not None:
+            state.touch()
+
+        for photo in message.data.get("photos", []):
+            corner_coordinates: list[tuple[float, float]] = []
+            try:
+                for lat, lon in photo.get("cornerCoordinates", ()):
+                    corner_coordinates.append((float(lat), float(lon)))
+            except Exception:
+                corner_coordinates = []
+
+            mines: list[tuple[float, float]] = []
+            try:
+                for mlat, mlon in photo.get("mines", []):
+                    mines.append((float(mlat), float(mlon)))
+            except Exception:
+                mines = []
+
+            flight_log.event(
+                "share_photos_recv",
+                peer=message.sender_id,
+                corners=corner_coordinates,
+                mines=mines,
+            )
+
+        # ack sent once, after all photos in this message are processed
+        self._send_empty(MessageType.SHARE_PHOTOS_ACK, (message.sender_id,))
+
+    async def _on_share_photos_ack(self, message: Message) -> None:
+        state = self.get_drone_state_from_id(message.sender_id)
+        if state is not None:
+            state.touch()
+
+    async def _on_emergency_land(self, message: Message) -> None:
+        # Duplicates are expected, not exceptional: drone 1 fans the command out, the client
+        # loops sends-to-self back in, and EMERGENCY_LAND is in the resend-on-failure set.
+        # Acting on every copy would cancel the EmergencyLand state mid-descent and
+        # re-broadcast on every arrival.
+        if self.cmd_msg == CMD_MSG.EMERGENCY_LAND:
+            logging.debug("Ignoring duplicate EMERGENCY_LAND from drone %s", message.sender_id)
+            return
+        self.cmd_msg = CMD_MSG.EMERGENCY_LAND
+        if self.flight_settings.current_drone_ID == 1:
+            self._send_empty(
+                MessageType.EMERGENCY_LAND, tuple(self.flight_settings.other_drones_in_mission)
+            )
+        self.start_emergency_land()
+
+    async def _on_land(self, message: Message) -> None:
+        if self.cmd_msg == CMD_MSG.EMERGENCY_LAND:
+            # An emergency land outranks an orderly one. Pulling a descending drone back up
+            # into a return-to-launch transit is the opposite of what was asked for.
+            logging.warning(
+                "Ignoring LAND from drone %s: emergency land in progress", message.sender_id
+            )
+            return
+        if self.cmd_msg == CMD_MSG.LAND:
+            logging.debug("Ignoring duplicate LAND from drone %s", message.sender_id)
+            return
+        self.cmd_msg = CMD_MSG.LAND
+        if self.flight_settings.current_drone_ID == 1:
+            self._send_empty(MessageType.LAND, tuple(self.flight_settings.other_drones_in_mission))
+        self.start_land()
+
+    async def _on_send_app_coords(self, _message: Message) -> None:
+        # TODO droneState stuff?
+        if self.flight_settings.current_drone_ID == 1:
+            self.send(
+                Message.create(
+                    id=MessageType.SEND_APP_COORDS,
+                    drones_to_send_data=tuple(self.flight_settings.other_drones_in_mission),
+                    sender_id=self.flight_settings.current_drone_ID,
+                    data={
+                        "app_latitude": self.flight_settings.app_latitude,
+                        "app_longitude": self.flight_settings.app_longitude,
+                    },
+                )
+            )
+
+    async def _on_send_ground_truth_coords(self, message: Message) -> None:
+        if self._relay_to_target(message):
+            return
+        # TODO: calculate this drone's actual GPS offset from
+        # message.data["lat"]/["lon"] (ground truth) vs its onboard GPS
+        # TODO Set ardupilot param as well
+        self.flight_settings.gps_lat_offset = 0.0
+        self.flight_settings.gps_lon_offset = 0.0
+        averageCoords = []
+        for i in range(10):
+            averageCoords.append(self.drone.currentPosition())
+            await asyncio.sleep(0.5)
+        latSum = 0
+        lonSum = 0
+        for i in averageCoords:
+            latSum += i[0]
+            lonSum += i[1]
+        latAvg = latSum / 10
+        lonAvg = lonSum / 10
+        self.drone.vehicle.parameters["GPS1_LAT_OFS"] = message.data["lat"] - latAvg
+        self.drone.vehicle.parameters["GPS_LNG_OFS"] = message.data["lon"] - lonAvg
+
+        await self.send_ground_truth_ack()
+
+    async def _on_send_ground_truth_coords_ack(self, message: Message) -> None:
+        # Relay to the app if we're drone 1 and this ack arrived over the
+        # network from another drone (rather than being generated locally).
+        if self.flight_settings.current_drone_ID == 1 and message.sender_id != 1:
+            self._send_to_app(
+                message.id, {"calculating_drone_id": message.data["calculating_drone_id"]}
+            )
+
+    async def _on_command_offset_distribution(self, message: Message) -> None:
+        if self._relay_to_target(message):
+            return
+        # Runs as a background task since it waits on SEND_GPS_OFFSET_ACK
+        # responses and shouldn't block the interdrone loop.
+        asyncio.ensure_future(self.distribute_gps_offset())
+
+    async def _on_command_offset_distribution_ack(self, message: Message) -> None:
+        # Relay to the app if we're drone 1 and this ack arrived over the
+        # network from the drone that ran the distribution.
+        if self.flight_settings.current_drone_ID == 1 and message.sender_id != 1:
+            self._send_to_app(
+                message.id,
+                {
+                    "num_drones": message.data["num_drones"],
+                    "drone_ack_list": message.data["drone_ack_list"],
+                },
+            )
+
+    async def _on_send_gps_offset(self, message: Message) -> None:
+        self.flight_settings.gps_lat_offset = message.data["lat_offset"]
+        self.flight_settings.gps_lon_offset = message.data["lon_offset"]
+        self._send_empty(MessageType.SEND_GPS_OFFSET_ACK, (message.sender_id,))
+
+    async def _on_request_swarm_status(self, _message: Message) -> None:
+        # Only drone 1 holds the app connection and polls the swarm.
+        if self.flight_settings.current_drone_ID != 1:
+            return
+        # Runs as a background task since it waits on SEND_DRONE_STATUS
+        # responses and shouldn't block the interdrone loop.
+        swarm_status_task: Task[None] = asyncio.ensure_future(self.gather_swarm_status())
+        # Nothing awaits this, so an exception escaping it would
+        # otherwise be invisible -- the app would just spin.
+        swarm_status_task.add_done_callback(_log_task_failure)
+
+    async def _on_request_drone_status(self, message: Message) -> None:
+        # Respond to whichever drone asked (drone 1) with our cmd message
+        await self.send_drone_status(drones_to_send_data=(message.sender_id,))
+
+    async def _on_request_map_data(self, _message: Message) -> None:
+        # Pure read (mission_path/get_mission_iarc_path never mutate anything) + reply --
+        # safe straight from the loop's own task. push_mission_path is itself a no-op for
+        # anything but drone 1.
+        await self.push_mission_path()
