@@ -13,10 +13,11 @@ the messages sent back and the state left behind.
 
 import asyncio
 import queue
+import time
 from collections import deque
 from collections.abc import Callable, Coroutine
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
@@ -558,6 +559,56 @@ def test_offset_distribution_waits_for_the_offset_being_calculated() -> None:
         MessageType.SEND_GPS_OFFSET,
     ]
     assert sent[1][2] == {"lat_offset": pytest.approx(1.0), "lon_offset": pytest.approx(2.0)}
+
+
+@pytest.mark.usefixtures("fast_sleep")
+def test_failed_offset_calculation_is_not_distributed() -> None:
+    swarm = Swarm(1)
+    swarm.vehicle.location.global_relative_frame.lat = None  # No GPS fix
+    sent = swarm.receive(
+        msg(MessageType.SEND_GROUND_TRUTH_COORDS, APP_ID, {"lat": 11.0, "lon": 22.0}),
+        msg(MessageType.COMMAND_OFFSET_DISTRIBUTION, APP_ID),
+        until=lambda: len(swarm.networking.sent) == 1,
+    )
+    assert sent == [
+        (
+            MessageType.COMMAND_OFFSET_DISTRIBUTION_ACK,
+            (APP_ID,),
+            {
+                "num_drones": 3,
+                "drone_ack_list": [{"drone_id": i, "acked": False} for i in (2, 3, 4)],
+            },
+        )
+    ]
+
+
+@pytest.mark.usefixtures("fast_sleep")
+def test_newer_ground_truth_waits_for_the_older_param_write() -> None:
+    swarm = Swarm(1)
+    writes: list[tuple[str, float]] = []
+
+    class SlowParameters(dict[str, float]):
+        @override
+        def __setitem__(self, name: str, value: float) -> None:
+            if not writes:
+                # The first write has started: replace the calculation it belongs to.
+                swarm.networking.inbox.append(
+                    msg(MessageType.SEND_GROUND_TRUTH_COORDS, APP_ID, {"lat": 11.0, "lon": 22.0})
+                )
+            writes.append((name, round(value, 6)))
+            time.sleep(0.3)  # Longer than the newer calculation's (sped up) sampling
+
+    swarm.vehicle.parameters = SlowParameters()
+    swarm.receive(
+        msg(MessageType.SEND_GROUND_TRUTH_COORDS, APP_ID, {"lat": 50.0, "lon": 60.0}),
+        until=lambda: len(swarm.networking.sent) == 1,
+    )
+    assert writes == [
+        ("GPS1_LAT_OFS", 40.0),
+        ("GPS_LNG_OFS", 40.0),
+        ("GPS1_LAT_OFS", 1.0),
+        ("GPS_LNG_OFS", 2.0),
+    ]
 
 
 def test_send_gives_up_when_the_networking_thread_is_stalled(
