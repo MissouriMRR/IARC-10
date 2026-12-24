@@ -217,6 +217,9 @@ class Interdrone:
 
         # The latest calculate_gps_offset() task, if any
         self._gps_offset_task: Task[None] | None = None
+        # The latest write of the offset to the autopilot, if any. Outlives a cancelled
+        # calculation: a thread can't be cancelled.
+        self._gps_offset_write: Task[None] | None = None
 
         # Requests currently waiting for replies (see _request)
         self._reply_waiters: list[ReplyWaiter] = []
@@ -705,6 +708,11 @@ class Interdrone:
         this drone's GPS offset, then ack to the app.
         Run as a background task (see _on_send_ground_truth_coords).
         """
+        # A replaced calculation may still be writing its offset. Let that finish, so it can't
+        # change the position while we sample it or overwrite our own offset.
+        if self._gps_offset_write is not None:
+            await asyncio.wait({self._gps_offset_write})
+
         positions: list[tuple[float, float]] = []
         for _ in range(10):
             positions.append(self.drone.currentPosition())
@@ -716,7 +724,11 @@ class Interdrone:
         self.flight_settings.gps_lon_offset = lon_offset
         # In a thread: DroneKit blocks until the autopilot confirms each write (about 3 s each
         # if it never does).
-        await asyncio.to_thread(self._write_gps_offset_params, lat_offset, lon_offset)
+        self._gps_offset_write = asyncio.create_task(
+            asyncio.to_thread(self._write_gps_offset_params, lat_offset, lon_offset)
+        )
+        # Shielded so that cancelling this calculation leaves the write there to be waited for.
+        await asyncio.shield(self._gps_offset_write)
 
         await self.send_ground_truth_ack()
 
@@ -748,6 +760,8 @@ class Interdrone:
         # Don't distribute the old offset while a new one is being calculated.
         while self._gps_offset_task is not None and not self._gps_offset_task.done():
             await asyncio.wait({self._gps_offset_task})
+        task = self._gps_offset_task
+        offset_failed = task is not None and (task.cancelled() or task.exception() is not None)
 
         other_drone_ids: tuple[int, ...] = tuple(self.flight_settings.other_drones_in_mission)
 
@@ -761,9 +775,14 @@ class Interdrone:
                 "lon_offset": self.flight_settings.gps_lon_offset,
             },
         )
-        acks = await self._request(
-            offset_message, {MessageType.SEND_GPS_OFFSET_ACK}, gps_offset_ack_timeout_sec
-        )
+        acks: dict[int, Message] = {}
+        if offset_failed:
+            # Still answer the app, with no drone acked.
+            logging.error("Not distributing the GPS offset: its calculation failed")
+        else:
+            acks = await self._request(
+                offset_message, {MessageType.SEND_GPS_OFFSET_ACK}, gps_offset_ack_timeout_sec
+            )
 
         drone_ack_list: list[dict[str, Any]] = [
             {"drone_id": drone_id, "acked": drone_id in acks} for drone_id in other_drone_ids
