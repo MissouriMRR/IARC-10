@@ -12,6 +12,7 @@ import threading
 import time
 from asyncio import Task
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
@@ -144,6 +145,24 @@ class CMD_MSG(Enum):
     DISARM = 9
 
 
+@dataclass
+class ReplyWaiter:
+    """Collects the replies to one request while Interdrone._request() waits for them."""
+
+    reply_types: set[MessageType]
+    drone_ids: set[int]
+    # The latest reply from each drone, by drone id
+    replies: dict[int, Message] = field(default_factory=dict)
+    all_replied: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def offer(self, message: Message) -> None:
+        """Keep message if it is one of the replies being waited for."""
+        if message.id in self.reply_types and message.sender_id in self.drone_ids:
+            self.replies[message.sender_id] = message
+            if self.replies.keys() == self.drone_ids:
+                self.all_replied.set()
+
+
 class Interdrone:
     """
     Handles interdrone communication messages and allows
@@ -188,24 +207,16 @@ class Interdrone:
         # loop only yields when it stops draining. This bounds how long it can hold
         # the event loop before the sleep at the bottom of the loop runs.
         self.max_messages_per_tick: int = 25
-        # Set while a gather_swarm_status() task is in flight. Two of them share one
-        # SEND_DRONE_STATUS queue, so each would eat responses meant for the other and
-        # report drones as unavailable that had in fact answered.
+        # Set while a gather_swarm_status() task is in flight, so repeated requests from the
+        # app don't each poll the whole swarm.
         self._swarm_status_in_progress: bool = False
 
-        # Store messages that each function may need
-        self.interdrone_messages = {
-            MessageType.PING_ACK: queue.Queue(),
-            MessageType.PING_NACK: queue.Queue(),
-            MessageType.SEND_GPS_OFFSET_ACK: queue.Queue(),
-            MessageType.SEND_DRONE_STATUS: queue.Queue(),
-            # NOTE ADD OTHER MESSAGES HERE AS NEEDED
-        }
+        # Requests currently waiting for replies (see _request)
+        self._reply_waiters: list[ReplyWaiter] = []
 
         # What interdrone_loop calls for each message type. Types missing here need no action
         # from the loop: PING is answered in server.py, and PING_ACK, PING_NACK,
-        # SEND_GPS_OFFSET_ACK and SEND_DRONE_STATUS are read out of interdrone_messages by the
-        # functions waiting on them.
+        # SEND_GPS_OFFSET_ACK and SEND_DRONE_STATUS are replies collected by _request().
         # TODO SEND_APP_COORDS_ACK has no handler yet
         self._message_handlers: dict[MessageType, Callable[[Message], Awaitable[None]]] = {
             MessageType.ARM: self._on_arm,
@@ -293,6 +304,31 @@ class Interdrone:
     def get_drone_state_from_id(self, drone_id: int) -> DroneState | None:
         return next((s for s in self.drone_states if s.drone_id == drone_id), None)
 
+    async def _request(
+        self, request: Message, reply_types: set[MessageType], timeout_sec: float
+    ) -> dict[int, Message]:
+        """
+        Send request and wait for one of reply_types from every drone it is addressed to.
+
+        Returns the replies by drone id. Drones that don't answer within timeout_sec are left
+        out. Replies come through interdrone_loop, so message handlers must not await this
+        directly: start a task instead.
+        """
+        if not request.drones_to_send_data:
+            return {}
+
+        waiter = ReplyWaiter(reply_types, set(request.drones_to_send_data))
+        self._reply_waiters.append(waiter)
+        try:
+            self.send(request)
+            async with asyncio.timeout(timeout_sec):
+                await waiter.all_replied.wait()
+        except TimeoutError:
+            pass
+        finally:
+            self._reply_waiters.remove(waiter)
+        return waiter.replies
+
     async def ping_drones(self, timeout_sec: float = 2.0) -> bool:
         """
         All drones run this function.
@@ -304,19 +340,6 @@ class Interdrone:
         if self.flight_settings.other_drones_in_mission == []:
             return True
 
-        # Drop any responses left over from a previous ping so they aren't
-        # mistaken for answers to this one.
-        for stale_msg_type in (MessageType.PING_ACK, MessageType.PING_NACK):
-            stale_queue: queue.Queue[Message] = self.interdrone_messages[stale_msg_type]
-            while True:
-                try:
-                    stale_queue.get_nowait()
-                except queue.Empty:
-                    break
-
-        # Track responses by drone id: None=not received yet, True=ACK, False=NACK
-        ping_by_id: dict[int, bool | None] = {state.drone_id: None for state in self.drone_states}
-
         ping_message: Message = Message.create(
             id=MessageType.PING,
             drones_to_send_data=tuple(
@@ -325,49 +348,22 @@ class Interdrone:
             sender_id=self.flight_settings.current_drone_ID,
             data={},
         )
-        self.send(ping_message)
-
-        logging.debug("Pings have been sent. Current ping response state is %s", ping_by_id)
-        # TODO may move this functionality down to the interdrone loop and just wait up here. TBD. Keep this ok solution for now
-        deadline = time.time() + timeout_sec
-        while time.time() < deadline and None in ping_by_id.values():
-            updated = False
-
-            try:
-                ack: Message = self.interdrone_messages[MessageType.PING_ACK].get_nowait()
-                if ack.sender_id in ping_by_id:
-                    ping_by_id[ack.sender_id] = True
-                    updated = True
-            except queue.Empty:
-                pass
-
-            try:
-                nack: Message = self.interdrone_messages[MessageType.PING_NACK].get_nowait()
-                if nack.sender_id in ping_by_id:
-                    ping_by_id[nack.sender_id] = False
-                    updated = True
-            except queue.Empty:
-                pass
-
-            if not updated:
-                await asyncio.sleep(0.05)
+        replies = await self._request(
+            ping_message, {MessageType.PING_ACK, MessageType.PING_NACK}, timeout_sec
+        )
 
         # Anything still unanswered at the deadline is a failure, not a wait
-        unanswered: list[int] = [
-            drone_id for drone_id, result in ping_by_id.items() if result is None
-        ]
+        unanswered: list[int] = [s.drone_id for s in self.drone_states if s.drone_id not in replies]
         if unanswered:
             logging.warning("No ping response from drones %s after %.1fs", unanswered, timeout_sec)
-        for drone_id in unanswered:
-            ping_by_id[drone_id] = False
 
-        # Copy results back into DroneState objects
         for state in self.drone_states:
-            state.ping_response = ping_by_id[state.drone_id]
+            reply = replies.get(state.drone_id)
+            state.ping_response = reply is not None and reply.id == MessageType.PING_ACK
 
-        all_ack: bool = all(result is True for result in ping_by_id.values())
+        all_ack: bool = all(state.ping_response for state in self.drone_states)
 
-        logging.debug("Return %s from ping_drones. Ping status is: %s", all_ack, ping_by_id)
+        logging.debug("Return %s from ping_drones. Drones answered: %s", all_ack, sorted(replies))
         return all_ack
 
     async def send_ARM(self, drones_to_send_data: tuple[int, ...]) -> None:
@@ -707,9 +703,8 @@ class Interdrone:
         gps_offset_ack_timeout_sec = 5.0
 
         other_drone_ids: tuple[int, ...] = tuple(self.flight_settings.other_drones_in_mission)
-        ack_by_id: dict[int, bool] = {drone_id: False for drone_id in other_drone_ids}
 
-        # Send GPS offset to all other drones
+        # Send GPS offset to all other drones and wait for their acks that they've updated it
         offset_message: Message = Message.create(
             id=MessageType.SEND_GPS_OFFSET,
             drones_to_send_data=other_drone_ids,
@@ -719,23 +714,12 @@ class Interdrone:
                 "lon_offset": self.flight_settings.gps_lon_offset,
             },
         )
-        self.send(offset_message)
-
-        # Wait up to 5s to get acks back from all other drones that they've updated their GPS offset values
-        ack_queue: queue.Queue[Message] = self.interdrone_messages.setdefault(
-            MessageType.SEND_GPS_OFFSET_ACK, queue.Queue()
+        acks = await self._request(
+            offset_message, {MessageType.SEND_GPS_OFFSET_ACK}, gps_offset_ack_timeout_sec
         )
-        deadline = time.time() + gps_offset_ack_timeout_sec
-        while time.time() < deadline and not all(ack_by_id.values()):
-            try:
-                ack: Message = ack_queue.get_nowait()
-                if ack.sender_id in ack_by_id:
-                    ack_by_id[ack.sender_id] = True
-            except queue.Empty:
-                await asyncio.sleep(0.05)
 
         drone_ack_list: list[dict[str, Any]] = [
-            {"drone_id": drone_id, "acked": acked} for drone_id, acked in ack_by_id.items()
+            {"drone_id": drone_id, "acked": drone_id in acks} for drone_id in other_drone_ids
         ]
 
         # Send COMMAND_OFFSET_DISTRIBUTION_ACK back to app with list of drones who set their offset
@@ -814,44 +798,15 @@ class Interdrone:
         drone_status_timeout_sec = 2.0
 
         other_drone_ids: tuple[int, ...] = tuple(self.flight_settings.other_drones_in_mission)
-        # None = no response yet, otherwise the drone's reported CMD_MSG value
-        cmd_msg_by_id: dict[int, int | None] = {drone_id: None for drone_id in other_drone_ids}
-
-        status_queue: queue.Queue[Message] = self.interdrone_messages.setdefault(
-            MessageType.SEND_DRONE_STATUS, queue.Queue()
+        request_message: Message = Message.create(
+            id=MessageType.REQUEST_DRONE_STATUS,
+            drones_to_send_data=other_drone_ids,
+            sender_id=self.flight_settings.current_drone_ID,
+            data={},
         )
-
-        # Drop any responses left over from a previous request so they aren't
-        # mistaken for answers to this one.
-        while True:
-            try:
-                status_queue.get_nowait()
-            except queue.Empty:
-                break
-
-        if other_drone_ids:
-            request_message: Message = Message.create(
-                id=MessageType.REQUEST_DRONE_STATUS,
-                drones_to_send_data=other_drone_ids,
-                sender_id=self.flight_settings.current_drone_ID,
-                data={},
-            )
-            self.send(request_message)
-
-            deadline = time.time() + drone_status_timeout_sec
-            while time.time() < deadline and None in cmd_msg_by_id.values():
-                try:
-                    response: Message = status_queue.get_nowait()
-                    if response.sender_id in cmd_msg_by_id:
-                        # A response that failed schema validation arrives with data
-                        # emptied. Treating that as "answered, cmd message unknown" keeps
-                        # the drone marked available (it clearly is -- it replied) instead
-                        # of raising KeyError and killing this whole poll.
-                        cmd_msg_by_id[response.sender_id] = response.data.get(
-                            "drone_cmd_msg", CMD_MSG.NONE.value
-                        )
-                except queue.Empty:
-                    await asyncio.sleep(0.05)
+        replies = await self._request(
+            request_message, {MessageType.SEND_DRONE_STATUS}, drone_status_timeout_sec
+        )
 
         # Drone 1 reports itself first, then every other drone in the mission.
         drone_status: list[dict[str, Any]] = [
@@ -861,14 +816,18 @@ class Interdrone:
                 "drone_cmd_msg": self.cmd_msg.value,
             }
         ]
-        for drone_id, cmd_msg_value in cmd_msg_by_id.items():
+        for drone_id in other_drone_ids:
+            reply = replies.get(drone_id)
             drone_status.append(
                 {
                     "drone_id": drone_id,
-                    "drone_available": cmd_msg_value is not None,
-                    # Unreachable drones have no known cmd message, so report NONE
+                    "drone_available": reply is not None,
+                    # NONE if the drone didn't answer, or if its reply failed schema validation,
+                    # which empties data. It did answer in that case, so it is still available.
                     "drone_cmd_msg": (
-                        cmd_msg_value if cmd_msg_value is not None else CMD_MSG.NONE.value
+                        CMD_MSG.NONE.value
+                        if reply is None
+                        else reply.data.get("drone_cmd_msg", CMD_MSG.NONE.value)
                     ),
                 }
             )
@@ -1118,10 +1077,8 @@ class Interdrone:
                 and (message := self.networking.try_get_server_message(timeout=0.02)) is not None
             ):
                 messages_this_tick += 1
-                # Adds the new message to its respective message queue
-                self.interdrone_messages.setdefault(message.id, queue.Queue()).put(
-                    message
-                )  # TODO GET RID OF THIS SOON
+                for waiter in self._reply_waiters:
+                    waiter.offer(message)
                 handler = self._message_handlers.get(message.id)
                 if handler is not None:
                     await handler(message)

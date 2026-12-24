@@ -14,7 +14,7 @@ the messages sent back and the state left behind.
 import asyncio
 import queue
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -657,3 +657,106 @@ def test_a_burst_of_messages_does_not_starve_other_tasks() -> None:
         return left
 
     assert asyncio.run(left_when_another_task_first_runs()) == limit
+
+
+# --- Requests that wait for replies ---
+
+
+async def request_status(
+    swarm: Swarm, to: tuple[int, ...] = (2, 3), timeout: float = 0.3
+) -> dict[int, Any]:
+    """Send REQUEST_DRONE_STATUS and return the drone_cmd_msg each drone replied with."""
+    replies = await swarm.interdrone._request(
+        msg(MessageType.REQUEST_DRONE_STATUS, 1, to=to), {MessageType.SEND_DRONE_STATUS}, timeout
+    )
+    return {drone_id: reply.data["drone_cmd_msg"] for drone_id, reply in replies.items()}
+
+
+def status(sender: int, cmd_msg: int) -> Message:
+    return msg(MessageType.SEND_DRONE_STATUS, sender, {"drone_cmd_msg": cmd_msg})
+
+
+def run_with_loop[T](swarm: Swarm, coroutine: Coroutine[Any, Any, T]) -> T:
+    """Run coroutine while the receive loop is running."""
+
+    async def run() -> T:
+        loop_task = asyncio.ensure_future(swarm.interdrone.start_interdrone())
+        try:
+            async with asyncio.timeout(WAIT_TIMEOUT_S):
+                return await coroutine
+        finally:
+            loop_task.cancel()
+
+    return asyncio.run(run())
+
+
+def test_request_returns_as_soon_as_every_drone_replies() -> None:
+    swarm = Swarm(1)
+    swarm.networking.reply = lambda _: [status(2, 1), status(3, 2)]
+    # Longer than run_with_loop allows, so waiting out the timeout would fail.
+    result = run_with_loop(swarm, request_status(swarm, timeout=WAIT_TIMEOUT_S * 2))
+    assert result == {2: 1, 3: 2}
+    assert swarm.interdrone._reply_waiters == []
+
+
+def test_request_times_out_with_the_replies_it_got() -> None:
+    swarm = Swarm(1)
+    # Neither a drone that wasn't asked nor another message type counts as drone 3's reply.
+    swarm.networking.reply = lambda _: [status(2, 1), status(4, 1), msg(MessageType.PING_ACK, 3)]
+    assert run_with_loop(swarm, request_status(swarm)) == {2: 1}
+    assert swarm.interdrone._reply_waiters == []
+
+
+def test_request_ignores_replies_from_before_it_was_sent() -> None:
+    swarm = Swarm(1)
+    swarm.receive(status(2, 1), status(3, 1))
+    assert run_with_loop(swarm, request_status(swarm)) == {}
+
+
+def test_two_requests_at_once_both_get_the_replies() -> None:
+    swarm = Swarm(1)
+
+    def reply(_: Message) -> list[Message]:
+        # Answer only once both requests are waiting.
+        return [status(2, 1), status(3, 2)] if len(swarm.networking.sent) == 2 else []
+
+    swarm.networking.reply = reply
+
+    async def both() -> tuple[dict[int, Any], dict[int, Any]]:
+        first, second = await asyncio.gather(request_status(swarm), request_status(swarm))
+        return first, second
+
+    assert run_with_loop(swarm, both()) == ({2: 1, 3: 2}, {2: 1, 3: 2})
+
+
+def test_cancelled_request_stops_waiting() -> None:
+    swarm = Swarm(1)
+
+    async def cancel() -> None:
+        task = asyncio.ensure_future(request_status(swarm))
+        await asyncio.sleep(0.01)
+        assert len(swarm.interdrone._reply_waiters) == 1
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    run_with_loop(swarm, cancel())
+    assert swarm.interdrone._reply_waiters == []
+
+
+def test_request_to_no_drones_returns_without_sending() -> None:
+    swarm = Swarm(1)
+    assert run_with_loop(swarm, request_status(swarm, to=())) == {}
+    assert swarm.networking.sent == []
+
+
+@pytest.mark.parametrize("drone_3_reply", [[msg(MessageType.PING_NACK, 3)], []])
+def test_ping_fails_if_a_drone_nacks_or_stays_silent(drone_3_reply: list[Message]) -> None:
+    swarm = Swarm(1)
+    swarm.networking.reply = lambda _: [
+        msg(MessageType.PING_ACK, 2),
+        msg(MessageType.PING_ACK, 4),
+        *drone_3_reply,
+    ]
+    assert run_with_loop(swarm, swarm.interdrone.ping_drones(timeout_sec=0.3)) is False
+    assert [swarm.peer(i).ping_response for i in (2, 3, 4)] == [True, False, True]
