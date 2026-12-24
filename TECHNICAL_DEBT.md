@@ -42,20 +42,17 @@ still needs is in the TODO comments in `state_machine/states/impl/`.
 
 `state_machine/interdrone.py` (~1500 lines) plus `interdrone_communication/`.
 
-### 2.1 `send()` can block the flight event loop
-`Interdrone.send` → `NetworkingInterface.queue_client_message` waits on
-`run_coroutine_threadsafe(...).result(timeout=None)` from the flight loop's thread. If the
-networking thread stalls, every `send()` blocks the whole flight loop, emergency land included.
+### 2.1 Interdrone networking calls block the flight event loop briefly
+If the networking thread stalls, each `Interdrone.send` blocks the flight loop for up to
+`SEND_TIMEOUT_S` before returning `False`, and no caller checks that result yet.
 `interdrone_loop` also blocks up to 20 ms per tick in `try_get_server_message(timeout=0.02)`.
-**Direction.** Bounded timeout and a failure result; longer term, an awaitable transport.
+**Direction.** An awaitable transport.
 
-### 2.2 `SEND_GROUND_TRUTH_COORDS` blocks the loop and throws away its result
-The handler averages position with `for i in range(10): ... await asyncio.sleep(0.5)` **inline**, so
-no message (EMERGENCY_LAND included) is handled for 5 s. It writes the offset only to ArduPilot
-params, with inconsistent names (`GPS1_LAT_OFS` vs
-`GPS_LNG_OFS`), and leaves `flight_settings.gps_lat_offset/gps_lon_offset` at `0.0`, so a later
-`COMMAND_OFFSET_DISTRIBUTION` distributes zeros and acks success.
-**Direction.** Background task; store the computed offset; check param names.
+### 2.2 The GPS offset params need a custom ArduPilot build
+`SEND_GROUND_TRUTH_COORDS` writes the offset to `GPS1_LAT_OFS` and `GPS_LNG_OFS`. Stock ArduPilot
+has neither, so there DroneKit only logs a timeout for each write. The names are also inconsistent
+(`GPS1` vs `GPS`).
+**Direction.** Check both names against the custom build.
 
 ### 2.3 `interdrone.py` mixes four jobs
 Console input (`get_input_or`), message senders, state-machine control (`cancel_state`,

@@ -25,6 +25,7 @@ from flight import flight_log
 from flight.waypoint import Waypoint
 from interdrone_communication import networking_thread
 from interdrone_communication.message_types import Message, MessageType
+from interdrone_communication.networking_interface import NetworkingInterface
 from state_machine import interdrone as interdrone_module
 from state_machine.drone import Drone
 from state_machine.drone_state import DroneState
@@ -485,17 +486,20 @@ def test_ack_for_the_app_is_relayed_by_drone_1_only(ack: MessageType, data: dict
     assert Swarm(2).receive(msg(ack, 3, data)) == []
 
 
-@pytest.mark.parametrize(("drone_id", "ack_to"), [(1, APP_ID), (2, 1)])
-def test_ground_truth_sets_offset_params_and_acks(
-    drone_id: int, ack_to: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The handler samples the position over 5 s; run its sleeps 100x faster.
+@pytest.fixture
+def fast_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run sleeps 100x faster: the GPS offset samples the position over 5 s."""
     real_sleep = asyncio.sleep
 
-    async def fast_sleep(delay: float) -> None:
+    async def sleep(delay: float) -> None:
         await real_sleep(delay / 100)
 
-    monkeypatch.setattr(asyncio, "sleep", fast_sleep)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+
+@pytest.mark.usefixtures("fast_sleep")
+@pytest.mark.parametrize(("drone_id", "ack_to"), [(1, APP_ID), (2, 1)])
+def test_ground_truth_sets_offset_and_acks(drone_id: int, ack_to: int) -> None:
     swarm = Swarm(drone_id)
     sent = swarm.receive(
         msg(
@@ -514,6 +518,66 @@ def test_ground_truth_sets_offset_params_and_acks(
         )
     ]
     assert list(swarm.vehicle.parameters.values()) == [pytest.approx(1.0), pytest.approx(2.0)]
+    assert swarm.interdrone.flight_settings.gps_lat_offset == pytest.approx(1.0)
+    assert swarm.interdrone.flight_settings.gps_lon_offset == pytest.approx(2.0)
+
+
+def test_emergency_land_is_handled_during_ground_truth_averaging() -> None:
+    swarm = Swarm(2)
+    swarm.receive(
+        msg(MessageType.SEND_GROUND_TRUTH_COORDS, APP_ID, {"lat": 11.0, "lon": 22.0}, to=(2,)),
+        msg(MessageType.EMERGENCY_LAND, 1),
+    )
+    swarm.start_emergency_land.assert_called_once_with()
+    assert swarm.networking.sent == []  # Still averaging: no ground truth ack yet
+
+
+@pytest.mark.usefixtures("fast_sleep")
+def test_newer_ground_truth_replaces_the_one_in_progress() -> None:
+    swarm = Swarm(1)
+    sent = swarm.receive(
+        msg(MessageType.SEND_GROUND_TRUTH_COORDS, APP_ID, {"lat": 50.0, "lon": 60.0}),
+        msg(MessageType.SEND_GROUND_TRUTH_COORDS, APP_ID, {"lat": 11.0, "lon": 22.0}),
+        until=lambda: len(swarm.networking.sent) == 1,
+    )
+    assert [message_id for message_id, _, _ in sent] == [MessageType.SEND_GROUND_TRUTH_COORDS_ACK]
+    assert swarm.interdrone.flight_settings.gps_lat_offset == pytest.approx(1.0)
+    assert swarm.interdrone.flight_settings.gps_lon_offset == pytest.approx(2.0)
+
+
+@pytest.mark.usefixtures("fast_sleep")
+def test_offset_distribution_waits_for_the_offset_being_calculated() -> None:
+    swarm = Swarm(1)
+    sent = swarm.receive(
+        msg(MessageType.SEND_GROUND_TRUTH_COORDS, APP_ID, {"lat": 11.0, "lon": 22.0}),
+        msg(MessageType.COMMAND_OFFSET_DISTRIBUTION, APP_ID),
+        until=lambda: len(swarm.networking.sent) == 2,
+    )
+    assert [message_id for message_id, _, _ in sent] == [
+        MessageType.SEND_GROUND_TRUTH_COORDS_ACK,
+        MessageType.SEND_GPS_OFFSET,
+    ]
+    assert sent[1][2] == {"lat_offset": pytest.approx(1.0), "lon_offset": pytest.approx(2.0)}
+
+
+def test_send_gives_up_when_the_networking_thread_is_stalled(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(interdrone_module, "SEND_TIMEOUT_S", 0.05)
+    swarm = Swarm(1)
+    message = msg(MessageType.PING, 1, to=(2,))
+    assert swarm.interdrone.send(message) is True
+
+    # A loop nothing is running stands in for a stalled networking thread.
+    stalled_loop = asyncio.new_event_loop()
+    swarm.interdrone.networking = NetworkingInterface(
+        stalled_loop, asyncio.Queue(), asyncio.Queue()
+    )
+    assert swarm.interdrone.send(message) is False
+    assert "Networking thread is stalled: PING" in caplog.text
+
+    stalled_loop.run_until_complete(asyncio.sleep(0))  # Finish the late send before closing
+    stalled_loop.close()
 
 
 @pytest.mark.parametrize(("drone_id", "report_to"), [(1, APP_ID), (2, 1)])
