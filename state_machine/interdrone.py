@@ -109,6 +109,10 @@ RESTART_CONFIRM_S: float = 6.0
 # How long drone 1 waits after an ARM_NACK before sending that drone ARM again.
 ARM_RESEND_DELAY_S: float = 1.0
 
+# How long send() waits for the networking thread to take a message. The whole flight
+# loop is blocked while it waits; normally the handover takes under a millisecond.
+SEND_TIMEOUT_S: float = 0.5
+
 
 def _log_restart_failure(task: Task) -> None:
     """Surface an exception from a fire-and-forget state machine restart."""
@@ -210,6 +214,9 @@ class Interdrone:
         # Set while a gather_swarm_status() task is in flight, so repeated requests from the
         # app don't each poll the whole swarm.
         self._swarm_status_in_progress: bool = False
+
+        # The latest calculate_gps_offset() task, if any
+        self._gps_offset_task: Task[None] | None = None
 
         # Requests currently waiting for replies (see _request)
         self._reply_waiters: list[ReplyWaiter] = []
@@ -692,6 +699,39 @@ class Interdrone:
 
         self.send(ground_truth_ack_message)
 
+    async def calculate_gps_offset(self, true_lat: float, true_lon: float) -> None:
+        """
+        Average this drone's position over 5 s, store how far it is from the true position as
+        this drone's GPS offset, then ack to the app.
+        Run as a background task (see _on_send_ground_truth_coords).
+        """
+        positions: list[tuple[float, float]] = []
+        for _ in range(10):
+            positions.append(self.drone.currentPosition())
+            await asyncio.sleep(0.5)
+        lat_offset = true_lat - sum(lat for lat, _ in positions) / len(positions)
+        lon_offset = true_lon - sum(lon for _, lon in positions) / len(positions)
+
+        self.flight_settings.gps_lat_offset = lat_offset
+        self.flight_settings.gps_lon_offset = lon_offset
+        # In a thread: DroneKit blocks until the autopilot confirms each write (about 3 s each
+        # if it never does).
+        await asyncio.to_thread(self._write_gps_offset_params, lat_offset, lon_offset)
+
+        await self.send_ground_truth_ack()
+
+    def _write_gps_offset_params(self, lat_offset: float, lon_offset: float) -> None:
+        """
+        Write the GPS offset to the autopilot. Blocks, so call it from a thread.
+
+        NOTE: these parameters need our custom ArduPilot build. Stock ArduPilot has no lat/lon
+        offset parameters, so there DroneKit only logs a timeout for each write.
+        TODO: check both names against the custom build: one says GPS1, the other GPS.
+        """
+        parameters = self.drone.vehicle.parameters
+        parameters["GPS1_LAT_OFS"] = lat_offset
+        parameters["GPS_LNG_OFS"] = lon_offset
+
     async def distribute_gps_offset(self) -> None:
         """
         Message IDs = 444, 445, 443
@@ -704,6 +744,10 @@ class Interdrone:
         for up to gps_offset_ack_timeout_sec waiting on acks.
         """
         gps_offset_ack_timeout_sec = 5.0
+
+        # Don't distribute the old offset while a new one is being calculated.
+        while self._gps_offset_task is not None and not self._gps_offset_task.done():
+            await asyncio.wait({self._gps_offset_task})
 
         other_drone_ids: tuple[int, ...] = tuple(self.flight_settings.other_drones_in_mission)
 
@@ -1049,11 +1093,22 @@ class Interdrone:
         """
         return self.networking.try_get_server_message(timeout=0.02)
 
-    def send(self, message: Message) -> None:
+    def send(self, message: Message) -> bool:
         """
-        Send a message.
+        Hand a message to the networking thread. Returns False if it didn't take the message
+        within SEND_TIMEOUT_S. The message may still go out late if the thread recovers.
         """
-        self.networking.queue_client_message(message)
+        try:
+            self.networking.queue_client_message(message, timeout=SEND_TIMEOUT_S)
+        except TimeoutError:
+            logging.error(
+                "Networking thread is stalled: %s to drones %s not sent within %.1fs",
+                message.id.name,
+                message.drones_to_send_data,
+                SEND_TIMEOUT_S,
+            )
+            return False
+        return True
 
     def get_cmd_msg(self) -> CMD_MSG:
         # NOTE May want to set to None after returning it
@@ -1429,26 +1484,15 @@ class Interdrone:
     async def _on_send_ground_truth_coords(self, message: Message) -> None:
         if self._relay_to_target(message):
             return
-        # TODO: calculate this drone's actual GPS offset from
-        # message.data["lat"]/["lon"] (ground truth) vs its onboard GPS
-        # TODO Set ardupilot param as well
-        self.flight_settings.gps_lat_offset = 0.0
-        self.flight_settings.gps_lon_offset = 0.0
-        averageCoords = []
-        for i in range(10):
-            averageCoords.append(self.drone.currentPosition())
-            await asyncio.sleep(0.5)
-        latSum = 0
-        lonSum = 0
-        for i in averageCoords:
-            latSum += i[0]
-            lonSum += i[1]
-        latAvg = latSum / 10
-        lonAvg = lonSum / 10
-        self.drone.vehicle.parameters["GPS1_LAT_OFS"] = message.data["lat"] - latAvg
-        self.drone.vehicle.parameters["GPS_LNG_OFS"] = message.data["lon"] - lonAvg
-
-        await self.send_ground_truth_ack()
+        # Newer coordinates replace a calculation still running.
+        if self._gps_offset_task is not None:
+            self._gps_offset_task.cancel()
+        # Runs as a background task since it samples the position for 5 s and
+        # shouldn't block the interdrone loop.
+        self._gps_offset_task = asyncio.ensure_future(
+            self.calculate_gps_offset(message.data["lat"], message.data["lon"])
+        )
+        self._gps_offset_task.add_done_callback(log_task_failure)
 
     async def _on_send_ground_truth_coords_ack(self, message: Message) -> None:
         # Relay to the app if we're drone 1 and this ack arrived over the
