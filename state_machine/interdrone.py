@@ -105,6 +105,9 @@ async def get_input(prompt: str) -> str:
 # fallback unreachable; shorter leaves a healthy restart no room.
 RESTART_CONFIRM_S: float = 6.0
 
+# How long drone 1 waits after an ARM_NACK before sending that drone ARM again.
+ARM_RESEND_DELAY_S: float = 1.0
+
 
 def _log_restart_failure(task: Task) -> None:
     """Surface an exception from a fire-and-forget state machine restart."""
@@ -349,6 +352,19 @@ class Interdrone:
         )
 
         self.send(arm_message)
+
+    async def resend_arm_after_nack(self, drone_id: int) -> None:
+        """Send ARM again after a delay, unless the drone has armed or ARM was called off."""
+        state = self.get_drone_state_from_id(drone_id)
+        if state is not None:
+            state.armed = False
+        await asyncio.sleep(ARM_RESEND_DELAY_S)
+        if state is not None and state.armed:
+            return
+        if self.cmd_msg in (CMD_MSG.DISARM, CMD_MSG.LAND, CMD_MSG.EMERGENCY_LAND):
+            return
+        logging.warning("Drone %s failed to arm. Resending ARM.", drone_id)
+        await self.send_ARM(drones_to_send_data=(drone_id,))
 
     async def send_arm_ack(self) -> None:
         """
@@ -1463,11 +1479,11 @@ class Interdrone:
                                     "Ignoring ARM_NACK from self (drone %s)", message.sender_id
                                 )
                             else:
-                                # Try and resend ARM to drone that sent NACK
-                                logging.warning(
-                                    "Drone %s failed to arm. Resending ARM.", message.sender_id
+                                # In a task, so the delay doesn't hold up this loop.
+                                resend_task: Task[None] = asyncio.ensure_future(
+                                    self.resend_arm_after_nack(message.sender_id)
                                 )
-                                await self.send_ARM(drones_to_send_data=(message.sender_id,))
+                                resend_task.add_done_callback(_log_task_failure)
                         case MessageType.PING:
                             # Unconditional liveness reply -- unlike ARM,
                             # answering doesn't depend on ping_response

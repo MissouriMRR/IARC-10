@@ -20,6 +20,11 @@ from vision.Cameras.baseCamera import BaseCamera
 VISION_CONFIG_PATH = "./vision/config.json"
 AIRSIM_VISION_CONFIG_PATH = "./vision/airsim_config.json"
 
+# Longer than a normal load, which takes up to about a minute on a Pi.
+CAMERA_LOAD_TIMEOUT_S: float = 90.0
+CAMERA_LOAD_ATTEMPTS: int = 3
+CAMERA_RETRY_DELAY_S: float = 5.0
+
 
 def _open_camera(sim_mode: SimMode | None) -> BaseCamera:
     """
@@ -50,6 +55,32 @@ def _open_camera(sim_mode: SimMode | None) -> BaseCamera:
     return camera
 
 
+async def _load_camera(sim_mode: SimMode | None) -> BaseCamera:
+    """Open the camera in a thread, with a time limit and retries. Raises if it can't."""
+    attempt: int = 1
+    while True:
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(_open_camera, sim_mode), CAMERA_LOAD_TIMEOUT_S
+            )
+        except (TimeoutError, ImportError):
+            # A timed-out thread can't be stopped and may still hold the camera, and a
+            # missing package won't appear, so retrying either is pointless.
+            raise
+        except Exception:
+            if attempt >= CAMERA_LOAD_ATTEMPTS:
+                raise
+            logging.warning(
+                "Camera setup attempt %d of %d failed, retrying in %.0fs",
+                attempt,
+                CAMERA_LOAD_ATTEMPTS,
+                CAMERA_RETRY_DELAY_S,
+                exc_info=True,
+            )
+        attempt += 1
+        await asyncio.sleep(CAMERA_RETRY_DELAY_S)
+
+
 async def run(self: Start) -> State:
     """
     Implements the run method for the Start state.
@@ -77,7 +108,7 @@ async def run(self: Start) -> State:
 
         # Open the camera async so it's ready when flight starts
         try:
-            self.drone.camera = await asyncio.to_thread(_open_camera, self.flight_settings.sim_mode)
+            self.drone.camera = await _load_camera(self.flight_settings.sim_mode)
             logging.info("Camera ready")
         except Exception:
             # Not fatal: a plain TAKEOFF doesn't need the camera. Takeoff refuses a mission.
@@ -144,15 +175,19 @@ async def run(self: Start) -> State:
             while self.interdrone.get_cmd_msg() != CMD_MSG.ARM:
                 await asyncio.sleep(0.1)
 
-        await self.drone.arm()
-
         if self.drone.id == 1:
             for drone_id in self.flight_settings.drones_in_mission:
                 if drone_id != self.drone.id:
                     await self.interdrone.send_ARM((drone_id,))
-        while not await self.interdrone.all_armed():
             logging.info("Waiting for all drones to be armed...")
+        # Drone 1 arms last, so it doesn't sit armed while another drone is still getting
+        # ready (e.g. loading its camera) and answering ARM with a NACK.
+        while (
+            not await self.interdrone.all_armed() or self.interdrone.get_cmd_msg() == CMD_MSG.DISARM
+        ):
             await asyncio.sleep(0.1)
+
+        await self.drone.arm()
 
         return Takeoff(self.drone, self.flight_settings, self.interdrone)
     except asyncio.CancelledError as ex:
