@@ -44,6 +44,7 @@ dev = [
     # gitlint cannot be installed on Windows (its `sh` dependency is Unix-only).
     "gitlint>=0.19.1; sys_platform != 'win32'",
     "prek>=0.4.14",
+    "pytest>=9.2.0",
     "ruff>=0.16.3",
 ]
 
@@ -60,6 +61,9 @@ reportAny = false
 reportUnknownMemberType = false
 reportUnknownArgumentType = false
 reportUnknownVariableType = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
