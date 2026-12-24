@@ -15,7 +15,7 @@
 | `training/` | How the `robust2` Pi model was trained, exported and tested (simulated altitude tests, false alarms, Pi bench tests). Runs in a separate Python 3.10-3.12 env, not the project's. |
 | `tools/` | Standalone Pi scripts for the new model: live view, detection log, 2x2 ROI scan, snapshot. |
 
-Takeoff picks the camera: `MrrsimCamera` for `-a` runs, otherwise `RPICamera`.
+Start picks and opens the camera, before arming: `MrrsimCamera` for `-a` runs, otherwise `RPICamera`.
 
 ## The other READMEs in short
 

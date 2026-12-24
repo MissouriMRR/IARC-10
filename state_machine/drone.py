@@ -91,7 +91,7 @@ class Drone:
     startTime : float | None
         time.monotonic() at mission takeoff; used by time_exceeded().
     camera
-        The configured camera (set at Takeoff), or None.
+        The configured camera (set at Start), or None if it could not be opened.
     rangefinder_altitude_agl_m : float | None
         Latest fresh rangefinder3 reading in meters AGL, for footprint math.
     mission_path : list[tuple[float, float]]
@@ -151,7 +151,7 @@ class Drone:
         # image-footprint math, not flight control.
         self._rangefinder_altitude_agl_m: float | None = None
         self._rangefinder_updated_at: float | None = None
-        # Set by Takeoff (mission branch).
+        # Set by Start; stays None if the camera could not be opened.
         self.camera: Any = None
         # Latest photo from Scan or PathedFlight.
         self.last_captured_image: Any = None

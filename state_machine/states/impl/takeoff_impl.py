@@ -1,29 +1,16 @@
 """Implements the behavior of the Takeoff state."""
 
 import asyncio
-import json
 import logging
 from time import monotonic
 
-from state_machine.flight_settings import FlightDirective, SimMode
+from state_machine.flight_settings import FlightDirective
 from state_machine.interdrone import CMD_MSG, get_input_or
 from state_machine.states.awaiting_task import AwaitingTask
 from state_machine.states.land import Land
 from state_machine.states.pathed_flight import PathedFlight
 from state_machine.states.state import State
 from state_machine.states.takeoff import Takeoff
-
-# RPICamera and MrrsimCamera are imported inside the MISSION branch below, not
-# here: importing RPICamera at module level pulls in picamera2, which only
-# exists on a Pi with the camera stack installed. That would make run.py
-# unimportable on a dev laptop or on any sim node without a camera, even for
-# flights that never open one.
-
-# vision/config.json's own keys (hFovDeg, cameraOffsetM, modelPath, ...) --
-# see RPICamera.__init__/initialize_camera for what each is read for. Paths in
-# it are relative to the repo root, since that is the service WorkingDirectory.
-VISION_CONFIG_PATH = "./vision/config.json"
-AIRSIM_VISION_CONFIG_PATH = "./vision/airsim_config.json"
 
 
 async def run(self: Takeoff) -> State:
@@ -42,6 +29,8 @@ async def run(self: Takeoff) -> State:
 
     Raises
     ------
+    RuntimeError
+        If a mission is commanded but Start could not open the camera.
     asyncio.CancelledError
         If the execution of the Takeoff state is canceled.
     """
@@ -80,26 +69,9 @@ async def run(self: Takeoff) -> State:
                         mission_state = PathedFlight
                     case directive:
                         raise ValueError(f"No mission loop for flight directive {directive}")
-                # RPICamera.__init__ reads its config as a dict, not a path --
-                # parse the file first. initialize_camera() actually opens the
-                # camera/model (RPICamera.piCam is a class-level singleton, but
-                # scan_impl.py reads it off self.drone.camera, set here, so the
-                # camera survives even if something else touches the singleton).
-                if self.flight_settings.sim_mode is SimMode.AIRSIM:
-                    from vision.Cameras.MrrsimCamera.MrrsimCamera import MrrsimCamera
-
-                    with open(AIRSIM_VISION_CONFIG_PATH) as vision_config_file:  # noqa: ASYNC230
-                        vision_config = json.load(vision_config_file)
-                    camera = MrrsimCamera(vision_config)
-                    camera.initialize_camera()
-                else:
-                    from vision.Cameras.RPICamera.RPICamera import RPICamera
-
-                    with open(VISION_CONFIG_PATH) as vision_config_file:  # noqa: ASYNC230
-                        vision_config = json.load(vision_config_file)
-                    camera = RPICamera(vision_config)
-                    camera.initialize_camera()
-                self.drone.camera = camera
+                # Start opens the camera before arming, and logs why if it can't.
+                if self.drone.camera is None:
+                    raise RuntimeError("Mission refused: camera setup failed in Start (see log)")
                 if self.drone.id == 1:
                     await self.interdrone.send_start_mission(
                         tuple(self.flight_settings.other_drones_in_mission)
