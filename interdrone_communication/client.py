@@ -352,7 +352,6 @@ class Client:
                 MessageType.LAND,
                 # Mission data a drone can't safely lose
                 MessageType.SHARE_PHOTOS,
-                MessageType.CROSS_PAIR_MINE_RELAY,
             }
             match message.id:
                 # If ping message failed to send, send a PING_NACK to self server

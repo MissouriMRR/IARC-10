@@ -26,7 +26,7 @@ from interdrone_communication.networking_interface import NetworkingInterface
 
 # state_machine.drone patches the collections aliases dronekit needs on
 # import, so it must come before dronekit.
-from state_machine.drone import CrossPairMineReport, Drone, SharedPhotoReport
+from state_machine.drone import Drone
 from state_machine.drone_state import DroneState
 from state_machine.flight_settings import FlightSettings
 
@@ -137,14 +137,13 @@ class CMD_MSG(Enum):
     NONE = 0
     ARM = 1
     TAKEOFF = 2
-    # 3 and 5 retired (were DEMO / DEMO_DONE, the POIF demo): don't reuse, the app
-    # reads these values in SWARM_STATUS.
+    # 3, 5 and 10 retired (were DEMO / DEMO_DONE, the POIF demo, and SURVEY_START):
+    # don't reuse, the app reads these values in SWARM_STATUS.
     MISSION = 4
     MISSION_DONE = 6
     LAND = 7
     EMERGENCY_LAND = 8
     DISARM = 9
-    SURVEY_START = 10
 
 
 class Interdrone:
@@ -518,17 +517,6 @@ class Interdrone:
                 self.send(new_waypoints_message)
                 state.waypoint_up_to_date = False
 
-    # Also used for distributing mines
-    async def send_side_job(self, job, drones_to_send_data: tuple[int, ...]) -> None:
-        """
-        Message ID = 610
-        The job this drone is working on, to its side-mate and the other side: (group, key,
-        (x, y)) in the field's local feet (claims.py), or None. The mate's copy of the side's
-        planner never hands that job to anyone else; the other side only keeps clear of it.
-        Resent on change and every second; not acked.
-        """
-        self._send_data(MessageType.SIDE_JOB, {"job": job}, drones_to_send_data)
-
     async def reached_waypoint(
         self, drones_to_send_data: tuple[int, ...], waypoint: Waypoint
     ) -> None:
@@ -577,82 +565,16 @@ class Interdrone:
         )
         self.send(position_message)
 
-    async def send_survey_start(self) -> None:
-        """
-        Message ID = 565
-        Set the CMD_MSG in interdrone to SURVEY_START
-        Send Survey_Start message to all other drones
-        """
-        survey_message: Message = Message.create(
-            id=MessageType.SURVEY_START,
-            drones_to_send_data=tuple(
-                self.flight_settings.other_drones_in_mission,
-            ),
-            sender_id=self.flight_settings.current_drone_ID,
-            data={},
-        )
-
-        self.send(survey_message)
-
-    async def send_survey_ack(self, drones_to_send_data: tuple[int, ...]) -> None:
-        """
-        Message ID = 566
-        Sends survey_start_ack message to the drone that sent the original message
-        drones_to_send_data should just be one drone
-        """
-        survey_ack_message: Message = Message.create(
-            id=MessageType.SURVEY_START_ACK,
-            drones_to_send_data=drones_to_send_data,
-            sender_id=self.flight_settings.current_drone_ID,
-            data={},
-        )
-
-        self.send(survey_ack_message)
-
-    async def send_survey_end(self) -> None:
-        """
-        Message ID = 570
-        Sends survey_end message to all other drones
-        """
-        survey_end_message: Message = Message.create(
-            id=MessageType.SURVEY_END,
-            drones_to_send_data=tuple(
-                self.flight_settings.other_drones_in_mission,
-            ),
-            sender_id=self.flight_settings.current_drone_ID,
-            data={},
-        )
-
-        self.send(survey_end_message)
-
-    async def send_survey_end_ack(self, drones_to_send_data: tuple[int, ...]) -> None:
-        """
-        Message ID = 571
-        Sends survey_end_ack message to the drone that sent the original message
-        drones_to_send_data should just be one drone
-        """
-        survey_end_ack_message: Message = Message.create(
-            id=MessageType.SURVEY_END_ACK,
-            drones_to_send_data=drones_to_send_data,
-            sender_id=self.flight_settings.current_drone_ID,
-            data={},
-        )
-
-        self.send(survey_end_ack_message)
-
     async def share_photos(
         self, photos: list[dict[str, Any]], drones_to_send_data: tuple[int, ...]
     ) -> None:
         """
         Message ID = 575
-        Sends this drone's own photo/mine reports to its side-mate
-        (self.flight_settings.paired_drone), whose copy of the side's
-        planner applies them. The other side gets footprints and mines
-        through CROSS_PAIR_COVERAGE / CROSS_PAIR_MINE_RELAY instead.
+        Sends this drone's own photo/mine reports. Nothing calls this yet, and
+        receivers only log the reports and ack: kept for the Scan task (#77).
 
         photos : list of {"cornerCoordinates": [4 (lat, lon) tuples],
-        "mines": [(lat, lon), ...]} -- matches EXPECTED_SCHEMA exactly, see
-        the receive-side case for how each entry is applied.
+        "mines": [(lat, lon), ...]} -- matches EXPECTED_SCHEMA exactly.
         """
         photos_message: Message = Message.create(
             id=MessageType.SHARE_PHOTOS,
@@ -664,176 +586,6 @@ class Interdrone:
         )
 
         self.send(photos_message)
-
-    async def send_checksum(self, checksum: str, drones_to_send_data: tuple[int, ...]) -> None:
-        """
-        Message ID = 580
-        The planner's mine_hash() -- verifies the receiver agrees on the same
-        set of known mines (order-independent). Sent to the other side's
-        drones, which each compare it with their own copy of the planner.
-        """
-        checksum_message: Message = Message.create(
-            id=MessageType.FIELD_CHECKSUM,
-            drones_to_send_data=drones_to_send_data,
-            sender_id=self.flight_settings.current_drone_ID,
-            data={
-                "checksum": checksum,
-            },
-        )
-
-        self.send(checksum_message)
-
-    async def send_checksum_ack(self, matched: bool, drones_to_send_data: tuple[int, ...]) -> None:
-        """
-        Message ID = 581
-        Reply to FIELD_CHECKSUM -- whether the receiver's own
-        mine_hash() matched the sent checksum, so the sender can log
-        a mismatch without needing its own copy of the receiver's hash.
-        """
-        checksum_ack_message: Message = Message.create(
-            id=MessageType.FIELD_CHECKSUM_ACK,
-            drones_to_send_data=drones_to_send_data,
-            sender_id=self.flight_settings.current_drone_ID,
-            data={
-                "matched": matched,
-            },
-        )
-
-        self.send(checksum_ack_message)
-
-    async def send_cross_pair_mine_relay(
-        self, mine_lat: float, mine_lon: float, relay_id: str, drones_to_send_data: tuple[int, ...]
-    ) -> None:
-        """
-        Message ID = 599
-        A mine this side found, to every drone of the other side
-        (FlightSettings.partner_side_drones). relay_id is the sender's
-        position-derived id for the mine, echoed back in the ack.
-        """
-        mine_relay_message: Message = Message.create(
-            id=MessageType.CROSS_PAIR_MINE_RELAY,
-            drones_to_send_data=drones_to_send_data,
-            sender_id=self.flight_settings.current_drone_ID,
-            data={
-                "mine_lat": mine_lat,
-                "mine_lon": mine_lon,
-                "relay_id": relay_id,
-            },
-        )
-
-        self.send(mine_relay_message)
-
-    async def send_cross_pair_mine_relay_ack(
-        self, relay_id: str, drones_to_send_data: tuple[int, ...]
-    ) -> None:
-        """
-        Message ID = 600
-        Reply to CROSS_PAIR_MINE_RELAY, sent the moment the relay is
-        QUEUED (Drone.pending_cross_pair_mines), not once it's actually
-        processed by CalcScanPath -- queuing is instant, processing waits
-        for that state's next entry.
-        """
-        mine_relay_ack_message: Message = Message.create(
-            id=MessageType.CROSS_PAIR_MINE_RELAY_ACK,
-            drones_to_send_data=drones_to_send_data,
-            sender_id=self.flight_settings.current_drone_ID,
-            data={
-                "relay_id": relay_id,
-            },
-        )
-
-        self.send(mine_relay_ack_message)
-
-    def _send_data(
-        self, message_id: MessageType, data: dict[str, Any], drones_to_send_data: tuple[int, ...]
-    ) -> None:
-        self.send(
-            Message.create(
-                id=message_id,
-                drones_to_send_data=drones_to_send_data,
-                sender_id=self.flight_settings.current_drone_ID,
-                data=data,
-            )
-        )
-
-    async def send_cross_pair_point_a(
-        self, lat: float, lon: float, drones_to_send_data: tuple[int, ...]
-    ) -> None:
-        """
-        Message ID = 604
-        This side's point A, from its speaker to the other side's drones,
-        which aim their forward gap at it. Streamed (resent as it changes and on a heartbeat), so a lost
-        one only leaves the partner briefly aiming at a stale point.
-        """
-        self._send_data(
-            MessageType.CROSS_PAIR_POINT_A,
-            {"lat": float(lat), "lon": float(lon)},
-            drones_to_send_data,
-        )
-
-    async def send_cross_pair_coverage(
-        self, corners: list[tuple[float, float]], drones_to_send_data: tuple[int, ...]
-    ) -> None:
-        """
-        Message ID = 605
-        One of this drone's photo footprints, to the other side's drones, so
-        they can count that ground as checked where the two sides meet. Losing one only costs a re-photo.
-        """
-        self._send_data(
-            MessageType.CROSS_PAIR_COVERAGE,
-            {"corners": [(float(lat), float(lon)) for lat, lon in corners]},
-            drones_to_send_data,
-        )
-
-    async def send_cross_pair_chain(
-        self,
-        route: list[tuple[float, float]],
-        complete: bool,
-        mine_hash: str,
-        drones_to_send_data: tuple[int, ...],
-    ) -> None:
-        """
-        Message ID = 606
-        The top side speaker's route, to the bottom side (drone 1 joins it
-        with its own into the full-field report). Resent until CROSS_PAIR_CHAIN_ACK.
-        """
-        self._send_data(
-            MessageType.CROSS_PAIR_CHAIN,
-            {
-                "route": [(float(lat), float(lon)) for lat, lon in route],
-                "complete": bool(complete),
-                "mine_hash": mine_hash,
-            },
-            drones_to_send_data,
-        )
-
-    async def send_cross_pair_chain_ack(
-        self, mine_hash: str, drones_to_send_data: tuple[int, ...]
-    ) -> None:
-        """
-        Message ID = 607
-        Drone 1 -> the top side: the routes are joined around these mines; its speaker can
-        leave (if its own mine hash still matches).
-        """
-        self._send_data(
-            MessageType.CROSS_PAIR_CHAIN_ACK, {"mine_hash": mine_hash}, drones_to_send_data
-        )
-
-    async def send_cross_pair_mine_sync(
-        self, mines: list[tuple[float, float]], drones_to_send_data: tuple[int, ...]
-    ) -> None:
-        """
-        Message ID = 609
-        Every mine this side knows, from its speaker to the other side's drones, which add
-        any they lack.
-        Sent periodically: a relay the network accepted and then lost is never resent (only
-        socket failures are), so this is what makes the two mine sets converge.
-        """
-        self._send_data(
-            MessageType.CROSS_PAIR_MINE_SYNC,
-            {"mines": [(float(lat), float(lon)) for lat, lon in mines]},
-            drones_to_send_data,
-        )
 
     async def stream_positions(self, peers: tuple[int, ...], hz: float = 5.0) -> None:
         """Send POSITION_REPORT to peers every 1/hz s until cancelled (started by Takeoff's
@@ -853,7 +605,7 @@ class Interdrone:
         Message ID = 420
         path is Drone.get_mission_iarc_path()'s own output (the IARC
         S,col,buffer / U,D,L,R text format). Sent to the app (drone 0 --
-        see APP_TEST's own "(0) for drones_to_send_data" convention), not
+        see EXPECTED_SCHEMA's "(0) for drones_to_send_data" convention), not
         other drones. Both a reply (REQUEST_MAP_DATA's own receive case)
         and a proactive push (push_mission_path, below) use this same
         send -- the app never has to tell the difference.
@@ -888,74 +640,6 @@ class Interdrone:
             await self.send_paths_to_app(self.drone.get_mission_iarc_path(), map_data_ready=True)
         else:
             await self.send_paths_to_app("", map_data_ready=False)
-
-    async def send_mission_end(self) -> None:
-        """
-        Message ID = 585
-        Sends mission_end message to all other drones
-        """
-        mission_end_message: Message = Message.create(
-            id=MessageType.MISSION_END,
-            drones_to_send_data=tuple(
-                self.flight_settings.other_drones_in_mission,
-            ),
-            sender_id=self.flight_settings.current_drone_ID,
-            data={},
-        )
-
-        self.send(mission_end_message)
-
-    async def send_mission_end_ack(
-        self,
-        drones_to_send_data: tuple[int, ...],
-    ) -> None:
-        """
-        Message ID = 586
-        Sends mission_end_ack message to the drone that sent the original message
-        drones_to_send_data should just be one drone
-        """
-        mission_end_ack_message: Message = Message.create(
-            id=MessageType.MISSION_END_ACK,
-            drones_to_send_data=drones_to_send_data,
-            sender_id=self.flight_settings.current_drone_ID,
-            data={},
-        )
-
-        self.send(mission_end_ack_message)
-
-    async def send_seen(self, seen: bytes) -> None:
-        """
-        Message ID = 590
-        Sends send_seen message to all other drones
-        seen is currently seen data
-        """
-        send_seen_message: Message = Message.create(
-            id=MessageType.SEND_SEEN,
-            drones_to_send_data=tuple(
-                self.flight_settings.other_drones_in_mission,
-            ),
-            sender_id=self.flight_settings.current_drone_ID,
-            data={
-                "seen": seen,
-            },
-        )
-
-        self.send(send_seen_message)
-
-    async def send_seen_ack(self, drones_to_send_data: tuple[int, ...]) -> None:
-        """
-        Message ID = 591
-        Sends send_seen_ack back to the drone that sent the original message.
-        drones_to_send_data should just be one drone.
-        """
-        send_seen_ack_message: Message = Message.create(
-            id=MessageType.SEND_SEEN_ACK,
-            drones_to_send_data=drones_to_send_data,
-            sender_id=self.flight_settings.current_drone_ID,
-            data={},
-        )
-
-        self.send(send_seen_ack_message)
 
     async def send_ground_truth_ack(self) -> None:
         """
@@ -1490,8 +1174,7 @@ class Interdrone:
                             # (that would be circular: ping_drones() is
                             # what SETS ping_response in the first place).
                             # No dedicated send_ping_ack helper exists
-                            # elsewhere, so this is built inline, matching
-                            # e.g. SURVEY_START_ACK/FIELD_CHECKSUM_ACK.
+                            # elsewhere, so this is built inline.
                             ping_ack_message: Message = Message.create(
                                 id=MessageType.PING_ACK,
                                 drones_to_send_data=(message.sender_id,),
@@ -1630,12 +1313,6 @@ class Interdrone:
                             state = self.get_drone_state_from_id(message.sender_id)
                             if state is not None:
                                 state.waypoint_up_to_date = True
-                        case MessageType.SIDE_JOB:
-                            # Latest wins; read by this drone's side agent when it plans.
-                            state = self.get_drone_state_from_id(message.sender_id)
-                            if state is not None:
-                                state.touch()
-                            self.drone.peer_jobs[message.sender_id] = message.data["job"]
                         case MessageType.REACHED_WAYPOINT:
                             state = self.get_drone_state_from_id(message.sender_id)
 
@@ -1743,29 +1420,6 @@ class Interdrone:
                                     mines=mines,
                                 )
 
-                                # Stage + flag, never mutate the
-                                # planner from this (concurrent)
-                                # receive task -- same rule
-                                # CROSS_PAIR_MINE_RELAY follows. Drained
-                                # synchronously by CalcScanPath's own
-                                # _drain_photo_reports.
-                                failed_at = photo.get("failedAt")
-                                if failed_at is not None:
-                                    # A photo that produced no footprint: a miss in this
-                                    # copy too, so a dead camera can't be sent back forever.
-                                    self.drone.pending_photo_reports.append(
-                                        SharedPhotoReport(
-                                            [],
-                                            [],
-                                            failed_at=(float(failed_at[0]), float(failed_at[1])),
-                                        )
-                                    )
-                                elif corner_coordinates or mines:
-                                    self.drone.pending_photo_reports.append(
-                                        SharedPhotoReport(corner_coordinates, mines)
-                                    )
-                                    self.drone.replan_needed = "share_photos"
-
                             # ack sent once, after all photos in this message are processed
                             share_ack: Message = Message.create(
                                 id=MessageType.SHARE_PHOTOS_ACK,
@@ -1779,97 +1433,6 @@ class Interdrone:
                             state = self.get_drone_state_from_id(message.sender_id)
                             if state is not None:
                                 state.touch()
-                        case MessageType.FIELD_CHECKSUM:
-                            # Pure read + reply -- mine_hash() never
-                            # mutates anything, so (unlike a relayed mine)
-                            # this is safe to answer directly from this
-                            # loop's own task rather than staging it for
-                            # CalcScanPath. No planner (a drone that hasn't
-                            # called configureField yet)
-                            # can't be compared against -- log and skip
-                            # rather than crash this loop.
-                            planner = self.drone.planner
-                            if planner is None:
-                                logging.info(
-                                    "drone %d: FIELD_CHECKSUM from drone %d, but this drone has"
-                                    " no planner to compare against",
-                                    self.flight_settings.current_drone_ID,
-                                    message.sender_id,
-                                )
-                            else:
-                                matched = planner.mine_hash() == message.data["checksum"]
-                                if not matched:
-                                    logging.warning(
-                                        "drone %d: FIELD_CHECKSUM mismatch with drone %d",
-                                        self.flight_settings.current_drone_ID,
-                                        message.sender_id,
-                                    )
-                                await self.send_checksum_ack(
-                                    matched, drones_to_send_data=(message.sender_id,)
-                                )
-                        case MessageType.FIELD_CHECKSUM_ACK:
-                            if not message.data["matched"]:
-                                logging.warning(
-                                    "drone %d: drone %d reports our FIELD_CHECKSUM did not match",
-                                    self.flight_settings.current_drone_ID,
-                                    message.sender_id,
-                                )
-                        case MessageType.CROSS_PAIR_MINE_RELAY:
-                            # Stage + flag, never mutate the planner from
-                            # this loop's own (concurrent) task -- see
-                            # CrossPairMineReport's own docstring.
-                            # CalcScanPath drains this synchronously.
-                            self.drone.pending_cross_pair_mines.append(
-                                CrossPairMineReport(
-                                    lat=message.data["mine_lat"],
-                                    lon=message.data["mine_lon"],
-                                )
-                            )
-                            self.drone.replan_needed = "cross_pair_mine_relay"
-                            await self.send_cross_pair_mine_relay_ack(
-                                message.data["relay_id"], drones_to_send_data=(message.sender_id,)
-                            )
-                        case MessageType.CROSS_PAIR_MINE_RELAY_ACK:
-                            # No resend-on-timeout mechanism exists yet for
-                            # CROSS_PAIR_MINE_RELAY to cancel -- logged for
-                            # visibility only.
-                            logging.debug(
-                                "drone %d: CROSS_PAIR_MINE_RELAY_ACK from drone %d for mine %s",
-                                self.flight_settings.current_drone_ID,
-                                message.sender_id,
-                                message.data["relay_id"][:12],
-                            )
-                        case MessageType.CROSS_PAIR_POINT_A:
-                            # Latest wins; applied by CalcScanPath (never touch the planner
-                            # from this task). No replan flag: every drone replans after
-                            # every photo anyway.
-                            self.drone.pending_partner_point_a = (
-                                message.data["lat"],
-                                message.data["lon"],
-                            )
-                        case MessageType.CROSS_PAIR_COVERAGE:
-                            self.drone.pending_partner_coverage.append(
-                                list(message.data["corners"])
-                            )
-                        case MessageType.CROSS_PAIR_CHAIN:
-                            # Always kept, even after joining: EndRun drops a join whose
-                            # mine hash the partner no longer has.
-                            self.drone.partner_route = list(message.data["route"])
-                            self.drone.partner_route_complete = message.data["complete"]
-                            self.drone.partner_route_mine_hash = message.data["mine_hash"]
-                            if self.drone.route_joined:
-                                await self.send_cross_pair_chain_ack(
-                                    self.drone.joined_mine_hash, (message.sender_id,)
-                                )
-                        case MessageType.CROSS_PAIR_CHAIN_ACK:
-                            self.drone.partner_route_ack_hash = message.data.get("mine_hash")
-                        case MessageType.CROSS_PAIR_MINE_SYNC:
-                            # Staged like a relay (the planner dedupes by square). No replan
-                            # flag: every drone drains relays on every pass anyway.
-                            for mine_lat, mine_lon in message.data["mines"]:
-                                self.drone.pending_cross_pair_mines.append(
-                                    CrossPairMineReport(lat=float(mine_lat), lon=float(mine_lon))
-                                )
                         case MessageType.EMERGENCY_LAND:
                             # Duplicates are expected, not exceptional: drone 1
                             # fans the command out, the client loops
@@ -2058,8 +1621,7 @@ class Interdrone:
                             pass
                         case MessageType.REQUEST_MAP_DATA:
                             # Pure read (mission_path/get_mission_iarc_path
-                            # never mutate anything) + reply, same as
-                            # FIELD_CHECKSUM above -- safe straight from
+                            # never mutate anything) + reply -- safe straight from
                             # this loop's own task. push_mission_path is
                             # itself a no-op for anything but drone 1.
                             await self.push_mission_path()

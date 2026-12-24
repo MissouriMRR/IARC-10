@@ -7,7 +7,7 @@ import logging
 import os
 import sys
 import time
-from typing import Any, NamedTuple
+from typing import Any
 
 # dronekit uses removed collections aliases (Python 3.10+)
 collections.MutableMapping = collections.abc.MutableMapping  # type: ignore[attr-defined]
@@ -48,29 +48,13 @@ _RANGEFINDER_CM_PER_M: float = 100.0
 RANGEFINDER_STALE_S: float = 1.0
 
 
-class CrossPairMineReport(NamedTuple):
-    """A mine from the partner side, staged for the planner to apply later."""
-
-    lat: float
-    lon: float
-
-
-class SharedPhotoReport(NamedTuple):
-    """A SHARE_PHOTOS entry from the side-mate, staged for the planner to apply later."""
-
-    corner_coordinates: list[tuple[float, float]]
-    mines: list[tuple[float, float]]
-    # Set for a failed capture (where it was planned); corner_coordinates is then empty.
-    failed_at: tuple[float, float] | None = None
-
-
 class Drone:
     """
     A drone for the state machine to control.
 
     Wraps the DroneKit Vehicle and is passed to every state. Each state's run()
     is a fresh call, so anything one state hands to the next (waypoints, the
-    last photo, planner, route-join progress) is stored here.
+    last photo) is stored here.
 
     Attributes
     ----------
@@ -96,10 +80,8 @@ class Drone:
         Latest fresh rangefinder3 reading in meters AGL, for footprint math.
     mission_path : list[tuple[float, float]]
         The reported route as (lat, lon) points.
-
-    The remaining attributes are mission bookkeeping (data staged by
-    interdrone for last year's planner, to be removed with its messages in #85);
-    see the comments in __init__.
+    planner
+        Coordinate geometry for get_mission_iarc_path(); None until the taskmaker exists.
 
     Methods
     -------
@@ -139,9 +121,6 @@ class Drone:
         self.baud: int | None = baud
         self.id = id
         self.waypoints = []
-        # Reason string set by interdrone when new data may invalidate the queued
-        # waypoints. Nothing reads it any more (#85).
-        self.replan_needed: str | None = None
         # The waypoint Scan or PathedFlight last reached.
         self.last_reached_waypoint: Waypoint | None = None
         self.startTime: float | None = None
@@ -157,25 +136,8 @@ class Drone:
         self.last_captured_image: Any = None
         # The reported route as (lat, lon) points. Nothing fills it until the taskmaker exists.
         self.mission_path: list[tuple[float, float]] = []
-        # Everything from here to partner_route_ack_hash belongs to last year's two-sided
-        # planner. Only interdrone still uses it; remove it with those messages (#85).
+        # Used by get_mission_iarc_path. Nothing sets it until the taskmaker exists.
         self.planner = None
-        # Staged by interdrone:
-        self.pending_cross_pair_mines: list[CrossPairMineReport] = []
-        self.pending_photo_reports: list[SharedPhotoReport] = []
-        self.pending_partner_point_a: tuple[float, float] | None = None
-        self.pending_partner_coverage: list[list[tuple[float, float]]] = []
-        # Latest SIDE_JOB announced by each other drone, by sender id.
-        self.peer_jobs: dict[int, Any] = {}
-        # Route join. Drone 1: the partner's route.
-        self.partner_route: list[tuple[float, float]] | None = None
-        self.partner_route_complete: bool = False
-        self.partner_route_mine_hash: str | None = None
-        # Drone 1: join done, and the mine hash it used.
-        self.route_joined: bool = False
-        self.joined_mine_hash: str | None = None
-        # Top side's speaker: the mine hash drone 1 acked (CROSS_PAIR_CHAIN_ACK).
-        self.partner_route_ack_hash: str | None = None
         # POSITION_REPORT task, started by Takeoff and cancelled by Land.
         self.position_stream = None
         # TODO: add reference to mine and path data classes
