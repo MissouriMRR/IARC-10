@@ -627,6 +627,54 @@ def test_message_with_no_action_does_not_stop_the_loop(message: Message) -> None
     swarm.start_land.assert_called_once_with()
 
 
+def test_loop_survives_a_handler_that_raises(caplog: pytest.LogCaptureFixture) -> None:
+    swarm = Swarm(2)
+    swarm.interdrone.drone._vehicle = None  # DISARM needs the vehicle, so it raises
+    swarm.receive(msg(MessageType.DISARM, 1), msg(MessageType.LAND, 1))
+    swarm.start_land.assert_called_once_with()
+    assert "Failed to handle DISARM from drone 1" in caplog.text
+
+
+@pytest.mark.parametrize("command", [MessageType.LAND, MessageType.EMERGENCY_LAND])
+def test_drone_1_lands_even_if_the_relay_fails(command: MessageType) -> None:
+    swarm = Swarm(1)
+    swarm.networking.reply = MagicMock(side_effect=RuntimeError("networking is down"))
+    swarm.receive(msg(command, APP_ID))
+    start = swarm.start_land if command == MessageType.LAND else swarm.start_emergency_land
+    start.assert_called_once_with()
+
+
+def test_message_without_a_handler_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    Swarm(1).receive(msg(MessageType.REQUEST_DRONE_LOCATIONS, APP_ID))
+    assert "No handler for REQUEST_DRONE_LOCATIONS from drone 0" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        msg(MessageType.PING_ACK, 2),
+        msg(MessageType.PING_NACK, 2),
+        msg(MessageType.SEND_GPS_OFFSET_ACK, 2),
+        msg(MessageType.SEND_DRONE_STATUS, 2, {"drone_cmd_msg": 0}),
+    ],
+    ids=lambda m: m.id.name,
+)
+def test_reply_nothing_waits_for_is_not_logged(
+    reply: Message, caplog: pytest.LogCaptureFixture
+) -> None:
+    Swarm(1).receive(reply)
+    assert caplog.text == ""
+
+
+def test_failed_offset_distribution_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    swarm = Swarm(1)
+    swarm.networking.reply = MagicMock(side_effect=RuntimeError("networking is down"))
+    swarm.receive(
+        msg(MessageType.COMMAND_OFFSET_DISTRIBUTION, APP_ID),
+        until=lambda: "Background task" in caplog.text,
+    )
+
+
 def test_ping_drones_gets_its_acks_from_the_loop() -> None:
     swarm = Swarm(1, pinged=False)
     swarm.networking.reply = lambda message: (

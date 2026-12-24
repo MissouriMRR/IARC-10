@@ -469,6 +469,17 @@ class Message:
                     return
         object.__setattr__(self, "data", FrozenKeysDict(self.data.copy()))
 
+    @property
+    def is_missing_data(self) -> bool:
+        """
+        True if this type needs data but has none, because validation emptied it.
+
+        A command that needs no data, such as LAND, is still usable when an unexpected field
+        made it fail validation, so this is False for those.
+        """
+        required = EXPECTED_SCHEMA[self.id].keys() - {"id", "drones_to_send_data", "sender_id"}
+        return bool(required) and not self.data
+
     @classmethod
     def create(
         cls,

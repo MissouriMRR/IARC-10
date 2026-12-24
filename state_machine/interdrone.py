@@ -119,7 +119,7 @@ def _log_restart_failure(task: Task) -> None:
         logging.critical("State machine restart failed", exc_info=exception)
 
 
-def _log_task_failure(task: Task) -> None:
+def log_task_failure(task: Task[object]) -> None:
     """
     Surface an exception from any fire-and-forget task.
 
@@ -214,9 +214,8 @@ class Interdrone:
         # Requests currently waiting for replies (see _request)
         self._reply_waiters: list[ReplyWaiter] = []
 
-        # What interdrone_loop calls for each message type. Types missing here need no action
-        # from the loop: PING is answered in server.py, and PING_ACK, PING_NACK,
-        # SEND_GPS_OFFSET_ACK and SEND_DRONE_STATUS are replies collected by _request().
+        # What interdrone_loop calls for each message type. Types missing here are
+        # logged and ignored. PING never gets this far: server.py answers it.
         # TODO SEND_APP_COORDS_ACK has no handler yet
         self._message_handlers: dict[MessageType, Callable[[Message], Awaitable[None]]] = {
             MessageType.ARM: self._on_arm,
@@ -246,6 +245,10 @@ class Interdrone:
             MessageType.REQUEST_SWARM_STATUS: self._on_request_swarm_status,
             MessageType.REQUEST_DRONE_STATUS: self._on_request_drone_status,
             MessageType.REQUEST_MAP_DATA: self._on_request_map_data,
+            MessageType.PING_ACK: self._on_reply,
+            MessageType.PING_NACK: self._on_reply,
+            MessageType.SEND_GPS_OFFSET_ACK: self._on_reply,
+            MessageType.SEND_DRONE_STATUS: self._on_reply,
         }
 
         # Create interdrone resources
@@ -822,12 +825,9 @@ class Interdrone:
                 {
                     "drone_id": drone_id,
                     "drone_available": reply is not None,
-                    # NONE if the drone didn't answer, or if its reply failed schema validation,
-                    # which empties data. It did answer in that case, so it is still available.
+                    # Unreachable drones have no known cmd message, so report NONE
                     "drone_cmd_msg": (
-                        CMD_MSG.NONE.value
-                        if reply is None
-                        else reply.data.get("drone_cmd_msg", CMD_MSG.NONE.value)
+                        CMD_MSG.NONE.value if reply is None else reply.data["drone_cmd_msg"]
                     ),
                 }
             )
@@ -1077,13 +1077,27 @@ class Interdrone:
                 and (message := self.networking.try_get_server_message(timeout=0.02)) is not None
             ):
                 messages_this_tick += 1
-                for waiter in self._reply_waiters:
-                    waiter.offer(message)
-                handler = self._message_handlers.get(message.id)
-                if handler is not None:
-                    await handler(message)
+                await self._handle_message(message)
 
             await asyncio.sleep(0.1)
+
+    async def _handle_message(self, message: Message) -> None:
+        """Pass message to any request waiting for it, then to its handler. Never raises: an
+        exception would end interdrone_loop, and with it LAND and EMERGENCY_LAND."""
+        try:
+            for waiter in self._reply_waiters:
+                waiter.offer(message)
+            handler = self._message_handlers.get(message.id)
+            if handler is None:
+                logging.warning(
+                    "No handler for %s from drone %s", message.id.name, message.sender_id
+                )
+            else:
+                await handler(message)
+        except Exception:
+            logging.exception(
+                "Failed to handle %s from drone %s", message.id.name, message.sender_id
+            )
 
     # --- Helpers shared by the message handlers ---
 
@@ -1143,6 +1157,9 @@ class Interdrone:
 
     # --- Message handlers: one per message type, looked up in self._message_handlers ---
 
+    async def _on_reply(self, _message: Message) -> None:
+        """Replies are collected by _request(), so there is nothing else to do with them. Need to be handled still to prevent errors"""
+
     async def _on_arm(self, _message: Message) -> None:
         """Arm if every other drone has answered a ping. Drone 1 passes ARM on; others ACK/NACK."""
         unanswered = [s.drone_id for s in self.drone_states if s.ping_response is not True]
@@ -1179,7 +1196,7 @@ class Interdrone:
         resend_task: Task[None] = asyncio.ensure_future(
             self.resend_arm_after_nack(message.sender_id)
         )
-        resend_task.add_done_callback(_log_task_failure)
+        resend_task.add_done_callback(log_task_failure)
 
     async def _on_disarm(self, _message: Message) -> None:
         self.cmd_msg = CMD_MSG.DISARM
@@ -1370,11 +1387,13 @@ class Interdrone:
             logging.debug("Ignoring duplicate EMERGENCY_LAND from drone %s", message.sender_id)
             return
         self.cmd_msg = CMD_MSG.EMERGENCY_LAND
+        # Before the relay: if that fails, this drone must still land, and with cmd_msg set
+        # it would ignore a repeated command as a duplicate.
+        self.start_emergency_land()
         if self.flight_settings.current_drone_ID == 1:
             self._send_empty(
                 MessageType.EMERGENCY_LAND, tuple(self.flight_settings.other_drones_in_mission)
             )
-        self.start_emergency_land()
 
     async def _on_land(self, message: Message) -> None:
         if self.cmd_msg == CMD_MSG.EMERGENCY_LAND:
@@ -1388,9 +1407,9 @@ class Interdrone:
             logging.debug("Ignoring duplicate LAND from drone %s", message.sender_id)
             return
         self.cmd_msg = CMD_MSG.LAND
+        self.start_land()  # Before the relay, as in _on_emergency_land
         if self.flight_settings.current_drone_ID == 1:
             self._send_empty(MessageType.LAND, tuple(self.flight_settings.other_drones_in_mission))
-        self.start_land()
 
     async def _on_send_app_coords(self, _message: Message) -> None:
         # TODO droneState stuff?
@@ -1444,7 +1463,8 @@ class Interdrone:
             return
         # Runs as a background task since it waits on SEND_GPS_OFFSET_ACK
         # responses and shouldn't block the interdrone loop.
-        asyncio.ensure_future(self.distribute_gps_offset())
+        distribution_task: Task[None] = asyncio.ensure_future(self.distribute_gps_offset())
+        distribution_task.add_done_callback(log_task_failure)
 
     async def _on_command_offset_distribution_ack(self, message: Message) -> None:
         # Relay to the app if we're drone 1 and this ack arrived over the
@@ -1472,7 +1492,7 @@ class Interdrone:
         swarm_status_task: Task[None] = asyncio.ensure_future(self.gather_swarm_status())
         # Nothing awaits this, so an exception escaping it would
         # otherwise be invisible -- the app would just spin.
-        swarm_status_task.add_done_callback(_log_task_failure)
+        swarm_status_task.add_done_callback(log_task_failure)
 
     async def _on_request_drone_status(self, message: Message) -> None:
         # Respond to whichever drone asked (drone 1) with our cmd message
