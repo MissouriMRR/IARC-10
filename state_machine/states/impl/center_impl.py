@@ -24,7 +24,7 @@ async def run(self: Center) -> State:
 
     # TODO: Port vision's algorithm:
     # 1. Fly to this drone's assigned mine, whose exact position is known.
-    # 2. Photograph and vote on detections (vision.common.mine_voting.vote_on_frames).
+    # 2. Photograph and vote on detections (common.mine_voting.vote_on_frames).
     #    Climb a little if no mine is visible, descend a little if there are several, and
     #    repeat until exactly one is.
     # 3. Move by the mine's offset from the drone until the drone has stayed centered over

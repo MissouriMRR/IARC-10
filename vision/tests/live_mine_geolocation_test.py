@@ -50,7 +50,7 @@ import dronekit
 from Cameras.RPICamera.RPICamera import RPICamera
 from PIL import ImageDraw
 
-from vision.common.drone_coordinates import DronePose
+from common.drone_coordinates import DronePose
 
 DEFAULT_CONFIG_PATH = os.path.join(_TESTS_DIR, "mine_detection_config.json")
 DEFAULT_OUT_DIR = os.path.join(_TESTS_DIR, "geolocation_captures")

@@ -9,7 +9,7 @@ from collections.abc import Generator
 from enum import Enum
 from typing import Any
 
-from Task import Task
+from flight.lightweight_simulation.Task import Task
 
 """
 Class for representing a drone and its function. If needed a subclass can be made for different drones.

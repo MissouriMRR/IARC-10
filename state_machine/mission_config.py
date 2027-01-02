@@ -30,6 +30,28 @@ class AppInfo(TypedDict):
     longitude: float
 
 
+class CenterTaskConfig(TypedDict):
+    centerHungDurationDefault: float
+
+
+class ScanTaskConfig(TypedDict):
+    scanHeight: float
+    scanOverlapMargin: float
+    scanHungDurationDefault: float
+
+
+class ValidationTaskConfig(TypedDict):
+    validationHeight: float
+    validationOverlapMargin: float
+    validationHungDurationDefault: float
+
+
+class TasksConfig(TypedDict):
+    center: CenterTaskConfig
+    scan: ScanTaskConfig
+    validation: ValidationTaskConfig
+
+
 class MissionConfig(TypedDict):
     """
     A configuration for a flight mission.
@@ -78,6 +100,8 @@ class MissionConfig(TypedDict):
         (Pathed: flies a path defined in flight path; RealTimeGen: flies a path that the drones generate through the mission)
     flight_path : dict[str, list[dict[str, float]]]
         Drone id (as a string) -> list of GPS coordinates (lat/lon) to go to in order
+    tasks : TasksConfig
+        Settings for each task type (center, scan, validation). Nothing reads these yet.
     """
 
     run_title: str
@@ -100,6 +124,7 @@ class MissionConfig(TypedDict):
     mission_altitude_m: float
     flight_directive: str
     flight_path: NotRequired[dict[str, list[dict[str, float]]]]
+    tasks: TasksConfig
 
 
 def get_mission_config(config_path: str) -> MissionConfig:

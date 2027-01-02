@@ -17,7 +17,8 @@ still needs is in the TODO comments in `state_machine/states/impl/`.
 
 - **Taskmaker, field and A\*** (#72 to #75, #93). `flight/pathfinding/algorithms/aStar.py` and
   `cellField/field.py` are early versions that nothing in the state machine uses yet.
-  `lightweight_simulation/` only runs from its own folder (bare sibling imports).
+  `flight/lightweight_simulation/` runs from the repo root with
+  `python -m flight.lightweight_simulation.main`.
 - **Task messages** (#76, #78, #79, #96). Until they exist, `Scan` logs its results and drops them.
 - **`Center`** (#71, #80). Vision's version is on the branch
   `State-For-Drones-to-Determine-Exact-Location-Using-Given-Mine-Box`. `center_impl.py` lists what
@@ -101,7 +102,7 @@ Console input (`get_input_or`), message senders, state-machine control (`cancel_
   which does single-shot detection _(issue)_.
 - `Vision._cluster` is broken and uncalled (wrong `great_circle` arity; `Detection` has no
   `world_coords`).
-- `vision/common/__init__.py` re-exports `Attitude`, `BoundingBox`, `CameraInfo` and `Coordinate`,
+- `common/__init__.py` re-exports `Attitude`, `BoundingBox`, `CameraInfo` and `Coordinate`,
   which nothing uses.
 - The Pi and the sim run different models (`vision/models/pi_imx500/mine_detector.rpk` vs
   `vision/models/sim_yolo/mine_v11s_2026-02-16.pt`), so sim detection results don't reflect the

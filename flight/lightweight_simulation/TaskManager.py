@@ -1,5 +1,5 @@
-from Drone import Drone
-from Task import TaskWrapper
+from flight.lightweight_simulation.Drone import Drone
+from flight.lightweight_simulation.Task import TaskWrapper
 
 """
 Class for keeping track of Tasks and running them one step at a time
