@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from vision.common.attitude import Attitude
-    from vision.common.camera_info import CameraInfo
+    from common.attitude import Attitude
+    from common.camera_info import CameraInfo
 
 
 @dataclass(frozen=True)
@@ -24,11 +24,12 @@ class Coordinate:
         This value is relative to the home location of the drone, which is where
         the drone first gets a GPS fix.
         See more here: https://dronekit.netlify.app/automodule.html#dronekit.Locations.global_relative_frame.
+        Defaults to 0.0 for ground points (mines, footprint corners).
     """
 
     lat: float
     lon: float
-    alt: float
+    alt: float = 0.0
 
     @staticmethod
     def from_image_coord(

@@ -73,7 +73,7 @@ def _stub_hardware():
         imx500.NetworkIntrinsics = object
         sys.modules["picamera2.devices.imx500"] = imx500
 
-    # RPICamera imports PIL at module scope (through vision.common.image). It
+    # RPICamera imports PIL at module scope (through common.image). It
     # ships with a working Pi install (it comes in with picamera2), so this stub
     # only ever fires on a dev machine.
     try:
@@ -86,7 +86,7 @@ _stub_hardware()
 
 import scan_trigger_test as scan_test
 
-from vision.common.detection import Detection
+from common.detection import Detection
 
 IMAGE_SIZE = (640, 480)
 

@@ -32,7 +32,7 @@ for _p in (_IARC_DIR, _VISION_DIR):
         sys.path.insert(0, _p)
 
 from vision.Cameras.RPICamera.RPICamera import RPICamera
-from vision.common.mine_voting import vote_on_frames
+from common.mine_voting import vote_on_frames
 
 DEFAULT_CONFIG_PATH = os.path.join(_TESTS_DIR, "mine_detection_config.json")
 

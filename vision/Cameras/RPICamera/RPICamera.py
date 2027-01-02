@@ -4,9 +4,9 @@ from picamera2.devices import IMX500
 from picamera2.devices.imx500 import NetworkIntrinsics
 
 from vision.Cameras.baseCamera import BaseCamera
-from vision.common.detection import Detection
-from vision.common.drone_coordinates import GimbalPose
-from vision.common.image import Image
+from common.detection import Detection
+from common.drone_coordinates import GimbalPose
+from common.image import Image
 
 
 class RPICamera(BaseCamera):
@@ -172,7 +172,7 @@ class RPICamera(BaseCamera):
             self.encoder = None
 
     def capture_image(self, only_metadata: bool) -> Image:
-        # capture image and return as vision.common.image.Image object
+        # capture image and return as common.image.Image object
         # also return metadata for detection parsing
         if self.input_w == -1 or self.input_h == -1 or self.picam2 is None:
             print("Camera not initialized, call initialize_camera()")

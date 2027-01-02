@@ -10,7 +10,7 @@ This module deliberately depends on nothing beyond Detection -- no dronekit, no
 picamera2, no PIL -- so the vote can be exercised and debugged on any machine.
 """
 
-from vision.common.detection import Detection
+from common.detection import Detection
 
 
 def iou(box_a, box_b) -> float:

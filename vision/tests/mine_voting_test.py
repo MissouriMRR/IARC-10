@@ -1,5 +1,5 @@
 """
-Checks for the multi-frame mine vote in vision.common.mine_voting.
+Checks for the multi-frame mine vote in common.mine_voting.
 
 The vote is pure logic over Detection objects, so this runs anywhere -- no Pi,
 no camera, no model, no dronekit. Run it after touching the voting or IoU code:
@@ -17,8 +17,8 @@ for _p in (_IARC_DIR, _VISION_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from vision.common.detection import Detection
-from vision.common.mine_voting import iou, vote_on_frames
+from common.detection import Detection
+from common.mine_voting import iou, vote_on_frames
 
 IMAGE_SIZE = (640, 480)
 

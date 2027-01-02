@@ -101,7 +101,7 @@ Console input (`get_input_or`), message senders, state-machine control (`cancel_
   which does single-shot detection _(issue)_.
 - `Vision._cluster` is broken and uncalled (wrong `great_circle` arity; `Detection` has no
   `world_coords`).
-- `vision/common/__init__.py` re-exports `Attitude`, `BoundingBox`, `CameraInfo` and `Coordinate`,
+- `common/__init__.py` re-exports `Attitude`, `BoundingBox`, `CameraInfo` and `Coordinate`,
   which nothing uses.
 - The Pi and the sim run different models (`vision/models/pi_imx500/mine_detector.rpk` vs
   `vision/models/sim_yolo/mine_v11s_2026-02-16.pt`), so sim detection results don't reflect the

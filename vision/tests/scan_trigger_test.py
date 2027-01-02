@@ -57,7 +57,7 @@ from picamera2.encoders import MJPEGEncoder
 from picamera2.outputs import FileOutput
 
 from vision.Cameras.RPICamera.RPICamera import RPICamera
-from vision.common.mine_voting import analyze_frames
+from common.mine_voting import analyze_frames
 
 DEFAULT_CONFIG_PATH = os.path.join(_TESTS_DIR, "mine_detection_config.json")
 

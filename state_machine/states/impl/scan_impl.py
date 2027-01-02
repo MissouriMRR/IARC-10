@@ -9,7 +9,7 @@ from flight.waypoint import Waypoint
 from state_machine.states.awaiting_task import AwaitingTask
 from state_machine.states.scan import Scan
 from state_machine.states.state import State
-from vision.common.drone_coordinates import DronePose
+from common.drone_coordinates import DronePose
 
 
 def _camera_pose(self: Scan) -> DronePose:
