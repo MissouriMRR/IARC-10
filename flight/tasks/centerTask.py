@@ -1,4 +1,4 @@
-from flight.pathfinding.tasks.baseTask import baseTask,taskType
+from flight.tasks.baseTask import baseTask,taskType
 
 class centerTask(baseTask):
     def __init__(self,centerCoordinate):

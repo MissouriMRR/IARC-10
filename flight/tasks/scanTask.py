@@ -3,7 +3,7 @@ from typing import List, Optional
 from common.detection import Detection
 from common.coordinate import Coordinate
 from common.footprint import Footprint
-from flight.pathfinding.tasks.baseTask import baseTask,taskType
+from flight.tasks.baseTask import baseTask,taskType
 
 class scanTask(baseTask):
     def __init__(self,scanCoordinate: Coordinate):

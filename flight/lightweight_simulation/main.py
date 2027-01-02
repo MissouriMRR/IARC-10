@@ -1,6 +1,6 @@
-from Drone import Drone
-from Task import *
-from TaskManager import TaskManager
+from flight.lightweight_simulation.Drone import Drone
+from flight.lightweight_simulation.Task import *
+from flight.lightweight_simulation.TaskManager import TaskManager
 
 """
 Velocity in units of ft/s

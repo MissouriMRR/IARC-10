@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from enum import Enum
 from typing import Any
 from time import time
-from flight.pathfinding.tasks.taskSettings import TaskSettings
+from flight.tasks.taskSettings import TaskSettings
 
 class taskState(Enum):
     UNCLAIMED=0
