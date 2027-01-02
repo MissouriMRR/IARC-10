@@ -2,9 +2,9 @@ import time
 
 import numpy as np
 
-from vision.Cameras.baseCamera import BaseCamera
 from common.detection import Detection
 from common.image import Image
+from vision.Cameras.baseCamera import BaseCamera
 
 
 class FakeCamera(BaseCamera):

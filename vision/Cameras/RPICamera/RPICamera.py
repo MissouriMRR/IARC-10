@@ -3,10 +3,10 @@ from picamera2 import Picamera2
 from picamera2.devices import IMX500
 from picamera2.devices.imx500 import NetworkIntrinsics
 
-from vision.Cameras.baseCamera import BaseCamera
 from common.detection import Detection
 from common.drone_coordinates import GimbalPose
 from common.image import Image
+from vision.Cameras.baseCamera import BaseCamera
 
 
 class RPICamera(BaseCamera):

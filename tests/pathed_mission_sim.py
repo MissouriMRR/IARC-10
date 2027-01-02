@@ -26,8 +26,8 @@ if "--stub-camera" in args:
 
     from PIL import Image as PILImage
 
-    from vision.Cameras.MrrsimCamera.MrrsimCamera import MrrsimCamera
     from common.image import Image
+    from vision.Cameras.MrrsimCamera.MrrsimCamera import MrrsimCamera
 
     _captures = 0
 
