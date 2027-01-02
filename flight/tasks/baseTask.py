@@ -9,6 +9,8 @@ class taskState(Enum):
     UNCLAIMED = 0
     ACTIVE = 1
     COMPLETE = 2
+    # TODO: How should a hung task be defined, and how should it be handled?
+    # Nothing sets this state yet.
     HUNG = 3
 
 
@@ -33,10 +35,20 @@ class baseTask(ABC):
         self.id: int = baseTask.id
         baseTask.id += 1
 
-    def claim(self, droneId: int):
+    def claim(self, droneId: int) -> bool:
+        """
+        Claim this task for a drone.
+
+        Takes: droneId, the drone claiming the task.
+        Returns: True if claimed, False if the task is already active (nothing changes).
+        """
+        if self.__state == taskState.ACTIVE:
+            return False
+
         self.__claimedBy = droneId
         self.__state = taskState.ACTIVE
         self.__startTime = time()
+        return True
 
     def getType(self) -> taskType:
         return self.__type
