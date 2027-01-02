@@ -7,7 +7,7 @@ class centerTask(baseTask):
     # Until then this task never reaches COMPLETE.
     def __init__(self, centerCoordinate: Coordinate):
         super().__init__(taskType.CENTER)
-        self.coordinate = centerCoordinate
+        self.coordinate: Coordinate = centerCoordinate
 
     def getCoordinate(self) -> Coordinate:
         return self.coordinate

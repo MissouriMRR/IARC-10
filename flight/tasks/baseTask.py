@@ -21,7 +21,7 @@ class taskType(Enum):
 
 
 class baseTask(ABC):
-    id: int = 0
+    _nextId: int = 0
     settings: dict[str, dict[str, float]] = TaskSettings.settings
 
     def __init__(self, type: taskType):
@@ -32,8 +32,8 @@ class baseTask(ABC):
         self.__claimedBy: int = -1
         self.__startTime: float = -1
 
-        self.id: int = baseTask.id
-        baseTask.id += 1
+        self.id: int = baseTask._nextId
+        baseTask._nextId += 1
 
     def claim(self, droneId: int) -> bool:
         """

@@ -12,7 +12,7 @@ from common.mine import Mine
 
 # The vote lives in common.mine_voting so it stays importable without
 # dronekit/picamera2 -- the tests and the offline tooling depend on that.
-from common.mine_voting import analyze_frames, vote_on_frames  # noqa: F401
+from common.mine_voting import vote_on_frames
 from vision.Cameras.baseCamera import BaseCamera
 
 
