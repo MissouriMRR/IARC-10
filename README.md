@@ -109,6 +109,7 @@ before anything arms. Example configs live in `mission_configs/` and
 | `mission_field_corners` | 4 × `{lat, lon}` | Field boundary, for RealTimeGen. Not used until the field object exists. Check the coordinates in Google Earth before flying. |
 | `max_flight_height` | float | Maximum altitude, metres. |
 | `mission_altitude_m` | float | Altitude for takeoff, every waypoint leg and the leg home, metres. Above 0 and at most `max_flight_height`. Also the geolocation fallback when the rangefinder is stale. |
+| `tasks` | `{center, scan, validation}` | Settings for each task type: heights, overlap margins and hung durations. Currently unused. |
 | `simple_takeoff` | bool | Vertical takeoff. |
 | `real_mode_config`, `sim_mode_config`, `airsim_mode_config` | `{mission_data_path}` | Per-mode settings. `mission_data_path` is currently unused. |
 | `app_opperable`, `start_coord` | | Read but currently unused. |

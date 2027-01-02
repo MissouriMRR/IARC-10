@@ -41,5 +41,20 @@
   "max_flight_height": 10,
   "mission_altitude_m": 2.0,
   "mission_type": "Automatic",
-  "flight_directive": "RealTimeGen"
+  "flight_directive": "RealTimeGen",
+  "tasks": {
+    "center": {
+      "centerHungDurationDefault": 30
+    },
+    "scan": {
+      "scanHeight": 2,
+      "scanOverlapMargin": 0.5,
+      "scanHungDurationDefault": 30
+    },
+    "validation": {
+      "validationHeight": 1,
+      "validationOverlapMargin": 0.5,
+      "validationHungDurationDefault": 30
+    }
+  }
 }

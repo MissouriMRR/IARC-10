@@ -2,8 +2,6 @@ from abc import ABC
 from enum import Enum
 from time import time
 
-from flight.tasks.taskSettings import TaskSettings
-
 
 class taskState(Enum):
     UNCLAIMED = 0
@@ -22,7 +20,6 @@ class taskType(Enum):
 
 class baseTask(ABC):
     _nextId: int = 0
-    settings: dict[str, dict[str, float]] = TaskSettings.settings
 
     def __init__(self, type: taskType):
         # Children classes should not touch these variables.
